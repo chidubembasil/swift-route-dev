@@ -150,3 +150,138 @@ Socket.IO, same host and port as the HTTP API (default namespace).
 ### Replying
 
 Admins reply over HTTP using the contact `id` from `contact:new`; the reply is emailed to the customer.
+
+
+
+
+
+# WebSocket Gateways: Quotes and Contacts
+
+Real-time API built with NestJS and Socket.IO. It handles customer quote requests and contact form submissions for the frontend at `https://swift-van-ventures.lovable.app`.
+
+## Overview
+
+| Gateway | Purpose | Service |
+| --- | --- | --- |
+| `QuotesGateway` | Create, view and respond to quotes | `QuotesService` |
+| `ContactsGateway` | Receive contact form submissions | `ContactsService` |
+
+Neither gateway sets a port or namespace, so both use the default namespace (`/`) on the application's HTTP server.
+
+## Connecting
+
+```bash
+npm install socket.io-client
+```
+
+```typescript
+import { io } from 'socket.io-client';
+
+const socket = io('https://YOUR_API_URL');
+
+socket.on('connect', () => console.log('Connected:', socket.id));
+socket.on('exception', (error) => console.error(error));
+```
+
+Handler return values come back through the Socket.IO acknowledgement callback (the last argument of `emit`).
+
+## Events
+
+| Event | Access | Payload | Service method |
+| --- | --- | --- | --- |
+| `createQuote` | Public | `CustomerQuoteDto` | `createQuote(dto)` |
+| `findAllQuotes` | Admin (`WsAuthGuard`) | None | `GetAllCustomersQuoteDetails()` |
+| `findOneQuote` | Admin (`WsAuthGuard`) | Quote ID (string) | `GetOneCustomerQuoteDetail(id)` |
+| `quoteResponse` | Public | See Known Issues | `QuoteResponse(id, dto)` |
+| `createContact` | Public | `ContactDto` | `contactDetails(dto)` |
+
+### createQuote
+
+Creates a quote for a customer. The payload must match `CustomerQuoteDto` (`quotes/dto/customer-quote.dto.ts`).
+
+| Payload field | Saved as |
+| --- | --- |
+| `name` | `customerName` |
+| `email` | `customerEmail` |
+| `phone` | `phoneNumber` |
+| `from` | `whereFrom` |
+| `to` | `whereTo` |
+| `content` | `whatItIs` |
+| `when` | `when` |
+
+```typescript
+socket.emit(
+  'createQuote',
+  {
+    name: 'Customer name',
+    email: 'customer@example.com',
+    phone: '12345678901',
+    from: 'Pickup location',
+    to: 'Destination',
+    content: 'Item description',
+    when: 'DATE_IN_THE_FORMAT_YOUR_DTO_EXPECTS',
+  },
+  (response) => console.log(response),
+);
+```
+
+On success the service currently returns nothing. On failure it returns an `Error: ...` string.
+
+### findAllQuotes (admin)
+
+```typescript
+socket.emit('findAllQuotes', {}, (quotes) => console.log(quotes));
+```
+
+Returns every quote, or an `Error: ...` string if the query fails.
+
+### findOneQuote (admin)
+
+```typescript
+socket.emit('findOneQuote', 'QUOTE_ID', (quote) => console.log(quote));
+```
+
+The service currently returns nothing when the quote is found (see Known Issues). If it is not found, it returns an `Error: ...` string.
+
+### quoteResponse
+
+Lets a customer respond to a quoted price. It takes a quote ID and a `QuoteResponseDto`. The current handler cannot receive these separately (see Known Issues).
+
+### createContact
+
+Submits the contact form.
+
+```typescript
+socket.emit(
+  'createContact',
+  {
+    name: 'basil',
+    email: 'basil@gmail.com',
+    phone: '12345678901',
+    subject: 'Swift Price',
+    message: 'The price is moderate',
+  },
+  (response) => console.log(response),
+);
+```
+
+## Authentication
+
+`findAllQuotes` and `findOneQuote` are protected by `WsAuthGuard` (`auth/ws-auth.guard.ts`). How the client must send its credentials depends on that guard's implementation.
+
+## Connection Logging
+
+`ContactsGateway` logs each new connection's `socket.id` and connection status. Because both gateways share the default namespace, this includes clients that only use quote events.
+
+## Known Issues
+
+1. **`quoteResponse` arguments are wrong.** Both parameters use `@MessageBody()`, so `id` and `dto` each receive the entire payload. A fix is to use `@MessageBody('id') id: string` and `@MessageBody('dto') dto: QuoteResponseDto`, then send `{ id, dto }`.
+2. **Contacts CORS origin is malformed.** It has a leading space and a trailing slash. It should be `https://swift-van-ventures.lovable.app`. Since both gateways share a server, keep their CORS settings identical.
+3. **`quoteResponse` has no authentication.** Unless the service checks ownership, anyone with a quote ID can respond to it.
+4. **No validation is visible on either gateway.** DTO rules need a `ValidationPipe` applied to the gateways, for example with `@UsePipes`. Global HTTP setup should not be relied on for this.
+5. **Swagger does not document WebSocket events.** The decorators on `createContact` will not produce a usable API entry. The "ok" example is really the request payload, and the unauthorized response does not apply because the event has no guard.
+6. **`findOneQuote` never returns the quote.** `GetOneCustomerQuoteDetail` needs `return found;` after the not-found check.
+7. **`createQuote` returns nothing on success.** Return the created `quote`, or a confirmation with its ID, since the customer needs an ID to respond later.
+8. **`QuoteResponse` is missing from the service shown.** The gateway calls it, so the build will fail unless it is defined.
+9. **Service name mismatch.** The gateway imports `QuotesService`, but the service shown exports `QuoteService`.
+10. **Errors are returned as normal responses.** Clients receive them through the acknowledgement, not the `exception` event, and they may expose database details. Throw `WsException` with a safe message instead.

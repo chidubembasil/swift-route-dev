@@ -3,12 +3,12 @@ import { ContactsService } from './contacts.service.js';
 import type { Server } from 'socket.io';
 import { OnModuleInit } from '@nestjs/common';
 import { ContactDto } from './dto/contact.dto.js';
-import {
-  ApiOkResponse,
-  ApiOperation,
-  ApiTags,
-  ApiUnauthorizedResponse,
-} from '@nestjs/swagger';
+// import {
+//   ApiOkResponse,
+//   ApiOperation,
+//   ApiTags,
+//   ApiUnauthorizedResponse,
+// } from '@nestjs/swagger';
 
 @WebSocketGateway(
   {
@@ -18,7 +18,7 @@ import {
   }
 )
 
-@ApiTags('Contact Form')
+// @ApiTags('Contact Form')
 export class ContactsGateway  implements OnModuleInit{
   @WebSocketServer()
   server: Server;
@@ -33,20 +33,20 @@ export class ContactsGateway  implements OnModuleInit{
   constructor(private readonly contactsService: ContactsService) {}
 
 
-  @ApiOperation({ summary: 'Contact form for the customers (websocket)' })
-    @ApiOkResponse({
-      description: 'Contact form',
-      schema: {
-        example: {
-          name: "basil",
-          email: "basil@gmail.com",
-          phone: "12345678901",
-          subject: "Swift Price",
-          message:"The price is moderate"
-        },
-      },
-    })
-    @ApiUnauthorizedResponse({ description: 'Invalid credentials' })
+  // @ApiOperation({ summary: 'Contact form for the customers (websocket)' })
+  //   @ApiOkResponse({
+  //     description: 'Contact form',
+  //     schema: {
+  //       example: {
+  //         name: "basil",
+  //         email: "basil@gmail.com",
+  //         phone: "12345678901",
+  //         subject: "Swift Price",
+  //         message:"The price is moderate"
+  //       },
+  //     },
+  //   })
+  //   @ApiUnauthorizedResponse({ description: 'Invalid credentials' })
   @SubscribeMessage('createContact')
   create(@MessageBody() dto: ContactDto) {
     return this.contactsService.contactDetails(dto);
