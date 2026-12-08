@@ -8,9 +8,6 @@ import { z } from 'zod'
 import { QuoteResponseDto } from './dto/quote-response.dto.js';
 
 
-
-
-
 @Injectable()
 export class QuoteService {
     private readonly agent : Agent
@@ -18,6 +15,45 @@ export class QuoteService {
     constructor(
         private readonly prisma : PrismaService
     ){
+
+    const GetDistance = createTool({
+        id: 'get-distance',
+        description: 'Gets the driving distance in km between two addresses',
+        inputSchema: z.object({ from: z.string(), to: z.string() }),
+        outputSchema: z.object({ distance: z.string() }),
+        execute: async ({ from, to }) => {
+            const apiKey = process.env.GEOAPIFY_API_KEY;
+            if (!apiKey) throw new Error('GEOAPIFY_API_KEY is not set');
+
+            const call = async (path: string, params: Record<string, string>) => {
+                const query = new URLSearchParams({ ...params, format: 'json', apiKey });
+                const res = await fetch(`https://api.geoapify.com/v1/${path}?${query}`);
+                if (!res.ok) throw new Error(`Geoapify error: ${res.status} ${await res.text()}`);
+                return (await res.json()) as any;
+            };
+
+            const locate = async (address: string) => {
+                const data = await call('geocode/search', {
+                    text: address,
+                    limit: '1',
+                    filter: 'countrycode:ca', // Canada only
+                });
+                const place = data.results?.[0];
+                if (!place || (place.rank?.confidence ?? 0) < 0.5) {
+                    throw new Error(`Could not find a reliable match for: ${address}`);
+                }
+                return `${place.lat},${place.lon}`;
+            };
+
+            const [start, end] = await Promise.all([locate(from), locate(to)]);
+            const route = await call('routing', { waypoints: `${start}|${end}`, mode: 'drive' });
+
+            const meters = route.results?.[0]?.distance;
+            if (typeof meters !== 'number') throw new Error('No driving route found');
+
+            return { distance: (meters / 1000).toFixed(1) };
+        },
+    });    
     const PriceQuote = createTool({
         id: 'quote-price',
         description: "It calculate the price of quotes the user",
@@ -198,7 +234,7 @@ export class QuoteService {
 
             Your goal is to make Swift Route's quotation process accurate, efficient and straightforward by retrieving delivery distances, calculating prices through the available pricing tool, and helping administrators communicate quotations professionally.`,
         model: 'groq/openai/gpt-oss-120b',
-        tools: { PriceQuote },
+        tools: { GetDistance, PriceQuote },
     });
 }
 
