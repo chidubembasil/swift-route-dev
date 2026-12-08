@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "quote" ALTER COLUMN "when" SET DATA TYPE TEXT;
