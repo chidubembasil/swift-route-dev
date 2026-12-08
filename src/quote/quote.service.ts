@@ -197,7 +197,7 @@ export class QuoteService {
             ## Primary Objective
 
             Your goal is to make Swift Route's quotation process accurate, efficient and straightforward by retrieving delivery distances, calculating prices through the available pricing tool, and helping administrators communicate quotations professionally.`,
-        model: 'groq/llama-3.3-70b-versatile',
+        model: 'openai/gpt-oss-120b',
         tools: { PriceQuote },
     });
 }
