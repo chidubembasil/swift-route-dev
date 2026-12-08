@@ -1,23 +1,35 @@
-
 import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
-import { Resend } from 'resend';
+import nodemailer from 'nodemailer';
+import type { Transporter } from 'nodemailer';
 import { ConfigService } from '@nestjs/config';
 
 @Injectable()
 export class MailService {
-    private resend: Resend;
+    private transporter: Transporter;
+    private readonly from: string;
     private readonly logger = new Logger(MailService.name);
 
     constructor(private readonly config: ConfigService) {
-        this.resend = new Resend(
-            this.config.getOrThrow<string>('RESEND_API_KEY'),
-        );
+        const port = Number(this.config.getOrThrow<string>('SMTP_PORT'));
+        const user = this.config.getOrThrow<string>('SMTP_USER');
+
+        this.transporter = nodemailer.createTransport({
+            host: this.config.getOrThrow<string>('SMTP_HOST'),
+            port,
+            secure: port === 465,
+            auth: {
+                user,
+                pass: this.config.getOrThrow<string>('SMTP_PASS'),
+            },
+        });
+
+        this.from = `Swift Route <${user}>`;
     }
 
     async sendOtpCode(email: string, code: string) {
         try {
-            const { data, error } = await this.resend.emails.send({
-                from: 'Swift Route <onboarding@resend.dev>',
+            return await this.transporter.sendMail({
+                from: this.from,
                 to: email,
                 subject: 'Swift Route OTP Code for Admin Login',
                 html: `
@@ -27,27 +39,11 @@ export class MailService {
                     <p>If you did not request this code, please ignore this email.</p>
                 `,
             });
-
-            if (error) {
-                this.logger.error(
-                    `Resend OTP error: ${JSON.stringify(error)}`,
-                );
-
-                throw new InternalServerErrorException(
-                    'Unable to send OTP email.',
-                );
-            }
-
-            return data;
         } catch (error) {
             this.logger.error(
                 'Failed to send OTP email',
                 error instanceof Error ? error.stack : JSON.stringify(error),
             );
-
-            if (error instanceof InternalServerErrorException) {
-                throw error;
-            }
 
             throw new InternalServerErrorException(
                 'Unable to send OTP email.',
@@ -55,48 +51,41 @@ export class MailService {
         }
     }
 
-    // Admin sends an email response to a customer who submitted the contact form.
-    async ContactForm(
+    private escape(text: string) {
+        return text
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    // A user sends a message and it lands in the admin's inbox.
+    async receiveContactMessage(
         name: string,
         email: string,
         subject: string,
         message: string,
     ) {
         try {
-            const { data, error } = await this.resend.emails.send({
-                from: 'Swift Route <noreply@yourverifieddomain.com>',
-                to: email,
-                subject,
+            return await this.transporter.sendMail({
+                from: this.from,
+                to: this.config.getOrThrow<string>('ADMIN_EMAIL'),
+                replyTo: email,
+                subject: `Contact form: ${subject}`,
                 html: `
-                    <h2>${subject}</h2>
-                    <p><strong>From:</strong> ${name}</p>
-                    <p>${message}</p>
+                    <h2>${this.escape(subject)}</h2>
+                    <p><strong>From:</strong> ${this.escape(name)} (${this.escape(email)})</p>
+                    <p>${this.escape(message)}</p>
                 `,
             });
-
-            if (error) {
-                this.logger.error(
-                    `Resend contact email error: ${JSON.stringify(error)}`,
-                );
-
-                throw new InternalServerErrorException(
-                    'Unable to send contact email.',
-                );
-            }
-
-            return data;
         } catch (error) {
             this.logger.error(
-                'Failed to send contact email',
+                'Failed to receive contact message',
                 error instanceof Error ? error.stack : JSON.stringify(error),
             );
 
-            if (error instanceof InternalServerErrorException) {
-                throw error;
-            }
-
             throw new InternalServerErrorException(
-                'Unable to send contact email.',
+                'Unable to send your message.',
             );
         }
     }

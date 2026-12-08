@@ -255,19 +255,15 @@ export class QuoteService {
                 throw new UnauthorizedException('Error')
             }
 
-            // const priceTag = [dto.name, dto.from, dto.to, dto.content, dto.when]
-
-            const result = await this.agent.generate(
-                `New quote request.
-                    Name: ${dto.name}
-                    From: ${dto.from}
-                    To: ${dto.to}
-                    Items: ${dto.content.join(', ')}
-                    When: ${dto.when}
-                    `
-            )
-
-            return result.text
+            try{
+                // asks the agent for the price and saves it in the db
+                const { price } = await this.Price(quote.id)
+                return { ...quote, price }
+            }catch(e){
+                // the quote is saved; price it later with GET /quote/:id/price
+                console.error(e)
+                return quote
+            }
         }catch(e){
             return `Error: ${e}`
         }
@@ -293,6 +289,7 @@ export class QuoteService {
                 throw new NotFoundException('Customer doesnt exist')
             }
 
+            return found
         }catch(e){
             return `Error: ${e}`
         }
@@ -313,5 +310,51 @@ export class QuoteService {
             return `Error: ${e}`
         }
     }
+
+    async Price(id: string){
+        const quote = await this.prisma.quote.findUnique({
+            where:{id}
+        })
+
+        if(!quote){
+            throw new NotFoundException('Quote doesnt exist')
+        }
+
+        // already priced: return the saved value
+        if(quote.price !== null){
+            return { price: quote.price.toFixed(2) }
+        }
+
+        const result = await this.agent.generate(
+            `Calculate the delivery price for this quote request.
+                Name: ${quote.customerName}
+                From: ${quote.whereFrom}
+                To: ${quote.whereTo}
+                Items: ${quote.whatItIs.join(', ')}
+                When: ${quote.when}
+                `
+        )
+
+        // read the number from the tool itself, not from the model's text
+        const toolResult = (result.toolResults as any[]).find(
+            (t) => t.payload?.toolName === 'PriceQuote'
+        )
+        const price = toolResult?.payload?.result?.price
+
+        if(!price){
+            throw new Error(`Could not calculate price: ${result.text}`)
+        }
+
+        const finalPrice = Number(price).toFixed(2)
+
+        await this.prisma.quote.update({
+            where:{id},
+            data:{ price: finalPrice }
+        })
+
+        return { price: finalPrice }
+    }
+
+
 
 }
