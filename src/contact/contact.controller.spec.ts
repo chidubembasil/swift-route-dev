@@ -9,7 +9,7 @@ describe('ContactController', () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [ContactController],
       providers: [ContactService],
-    }).compile();
+    }).useMocker(() => new Proxy({}, { get: (_t, k) => (k === "then" ? undefined : () => "test") })).compile();
 
     controller = module.get<ContactController>(ContactController);
   });

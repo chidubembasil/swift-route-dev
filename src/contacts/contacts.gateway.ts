@@ -1,55 +1,16 @@
-import { WebSocketGateway, SubscribeMessage, MessageBody, WebSocketServer } from '@nestjs/websockets';
+import { WebSocketGateway, SubscribeMessage, MessageBody } from '@nestjs/websockets';
 import { ContactsService } from './contacts.service.js';
-import type { Server } from 'socket.io';
-import { OnModuleInit } from '@nestjs/common';
 import { ContactDto } from './dto/contact.dto.js';
-// import {
-//   ApiOkResponse,
-//   ApiOperation,
-//   ApiTags,
-//   ApiUnauthorizedResponse,
-// } from '@nestjs/swagger';
+import { WS_OPTIONS } from '../common/cors.js';
+import { check, wsReply } from '../common/validate.js';
 
-@WebSocketGateway(
-  {
-    cors: {
-      origin: " https://swift-van-ventures.lovable.app/"
-    }
-  }
-)
-
-// @ApiTags('Contact Form')
-export class ContactsGateway  implements OnModuleInit{
-  @WebSocketServer()
-  server: Server;
-
-  onModuleInit() {
-    this.server.on('connection', (socket)=>{
-      console.log(socket.id)
-      console.log(socket.connected)
-    })
-  }
-
+@WebSocketGateway(WS_OPTIONS)
+export class ContactsGateway {
   constructor(private readonly contactsService: ContactsService) {}
 
-
-  // @ApiOperation({ summary: 'Contact form for the customers (websocket)' })
-  //   @ApiOkResponse({
-  //     description: 'Contact form',
-  //     schema: {
-  //       example: {
-  //         name: "basil",
-  //         email: "basil@gmail.com",
-  //         phone: "12345678901",
-  //         subject: "Swift Price",
-  //         message:"The price is moderate"
-  //       },
-  //     },
-  //   })
-  //   @ApiUnauthorizedResponse({ description: 'Invalid credentials' })
+  // The contact form. Ack: { ok: true, id } or { ok: false, error }
   @SubscribeMessage('createContact')
-  create(@MessageBody() dto: ContactDto) {
-    return this.contactsService.contactDetails(dto);
+  create(@MessageBody() body: unknown) {
+    return wsReply(async () => this.contactsService.contactDetails(await check(ContactDto, body)));
   }
-
 }

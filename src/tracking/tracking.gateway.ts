@@ -1,9 +1,10 @@
 import { WebSocketGateway, SubscribeMessage, MessageBody } from '@nestjs/websockets';
+import { WS_OPTIONS } from '../common/cors.js';
 import { TrackingService } from './tracking.service.js';
 import { CreateTrackingDto } from './dto/create-tracking.dto.js';
 import { UpdateTrackingDto } from './dto/update-tracking.dto.js';
 
-@WebSocketGateway()
+@WebSocketGateway(WS_OPTIONS)
 export class TrackingGateway {
   constructor(private readonly trackingService: TrackingService) {}
 

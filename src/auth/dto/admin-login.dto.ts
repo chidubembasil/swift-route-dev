@@ -10,9 +10,9 @@ export class AdminLoginDto{
     email: string;
 
     //Password Input
-    @ApiProperty({example: 'johnDoe1', maxLength: 8, minLength: 5})
+    @ApiProperty({example: 'a-long-passphrase', maxLength: 72, minLength: 5})
     @IsString()
-    @MaxLength(8)
+    @MaxLength(72)
     @MinLength(5)
     @IsNotEmpty()
     password: string;

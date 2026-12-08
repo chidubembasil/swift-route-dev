@@ -1,47 +1,52 @@
-import { IsString, IsNotEmpty, IsEmail, IsArray } from 'class-validator';
+import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsEmail, IsNotEmpty, IsString, MaxLength } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 //Quote Dto for customers
 export class CustomerQuoteDto {
-    //Quote Name
     @ApiProperty({ example: 'John Doe' })
     @IsString()
     @IsNotEmpty()
+    @MaxLength(120)
     name: string;
 
-    //Quote Email
     @ApiProperty({ example: 'john.doe@example.com' })
     @IsEmail()
-    @IsNotEmpty()
+    @MaxLength(200)
     email: string;
 
-    //Quote Phone Number
-    @ApiProperty({ example: '1234567890' })
+    @ApiProperty({ example: '905 555 0142' })
     @IsString()
     @IsNotEmpty()
+    @MaxLength(40)
     phone: string;
 
-    //From?
-    @ApiProperty({ example: 'mississauga' })
+    //Full pick-up address
+    @ApiProperty({ example: '2150 Dunwin Dr, Mississauga, ON' })
     @IsString()
     @IsNotEmpty()
+    @MaxLength(300)
     from: string;
 
-    //To?
-    @ApiProperty({ example: 'toronto' })
+    //Full drop-off address
+    @ApiProperty({ example: '100 Queen St, Ottawa, ON' })
     @IsString()
     @IsNotEmpty()
+    @MaxLength(300)
     to: string;
 
-    //What is it?
-    @ApiProperty({ example: ['Box', 'Furniture'] })
+    //What is it? The loads, then optional "Details: ...", "Rush, under 4 hours", "Notes: ..."
+    @ApiProperty({ example: ['Boxes', 'A pallet', 'Details: 3 pallets of tile'] })
     @IsArray()
-    @IsNotEmpty()
+    @ArrayNotEmpty()
+    @ArrayMaxSize(30)
+    @IsString({ each: true })
+    @MaxLength(1000, { each: true })
     content: string[];
 
-    //When?
-    @ApiProperty({ example: 'today' })
+    //When? "YYYY-MM-DD" from the website, or a word like "today"
+    @ApiProperty({ example: '2026-12-10' })
     @IsString()
     @IsNotEmpty()
+    @MaxLength(40)
     when: string;
 }

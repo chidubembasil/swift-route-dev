@@ -127,161 +127,67 @@ Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
 
 
 
-## WebSocket API
+## Swift Route API
 
-Socket.IO, same host and port as the HTTP API (default namespace).
+HTTP lives under `/api` (Swagger at `/api/docs`). Socket.IO runs on the same host and port, default namespace.
+Copy `.env.example` to `.env` for local runs; on Render the same names go in the Environment tab.
 
-### Connecting
+### Who can call it (CORS)
 
-- **Customers:** connect with no auth.
-- **Admins:** connect with a valid admin JWT:
-  `io(URL, { auth: { token: adminJwt } })`
-  Invalid tokens are disconnected immediately.
+One list, used by HTTP and Socket.IO: `src/common/cors.ts`. It allows the Lovable site, `https://carrier-site-alpha.vercel.app`
+and localhost. Add more (the `.ca` domain, a Vercel preview) with `CORS_ORIGINS="https://a.com,https://b.com"`. No restart of code needed, only of the service.
 
-### Events
+### HTTP
 
-| Event | Direction | Who | Payload |
+| Method | Path | Who | Body / result |
 |---|---|---|---|
-| `createContact` | client → server | customer | `{ name, email, phone, subject, message }` |
-| `contact:new` | server → client | admins only | saved contact row (`id`, `name`, `email`, `phoneNumber`, `subject`, `message`, `createdAt`) |
+| POST | `/api/quotes` | public (10 a minute per visitor) | `CustomerQuoteDto` → `{ id, response, createdAt }` |
+| GET | `/api/quotes` | admin | all quotes, newest first |
+| GET | `/api/quotes/:id` | admin | one quote, 404 if missing |
+| POST | `/api/quotes/:id/response` | admin | `{ response: "accepted" \| "rejected" \| "pending" }` → the quote |
+| POST | `/api/quotes/:id/price` | admin | `{ price: "709.00" }` → the quote |
+| GET | `/api/contact` | admin | all contact messages, newest first, with their replies |
+| POST | `/api/contact/reply` | admin | `{ email, subject, message, contactId? }` → `{ id, sent: true }`. Emails the customer. |
+| POST | `/api/auth/request-otp` | public (5 a minute) | `{ email }` → emails a 6-digit code to admins |
+| POST | `/api/auth/login` | public (5 a minute) | `{ email, password, code }` → `{ accessToken, refreshToken }` |
+| POST | `/api/auth/refresh` | public (5 a minute) | `{ refreshToken }` → a new pair |
+| POST | `/api/auth/logout` | admin | `{ refreshToken }` |
 
-`createContact` replies with an acknowledgement string on success.
+"admin" means the header `Authorization: Bearer <accessToken>`. Bodies are checked against their DTOs and unknown fields are dropped.
+Errors come back as normal HTTP errors (`400` with the list of problems, `401`, `404`); database details are never sent.
 
-### Replying
+`CustomerQuoteDto`: `{ name, email, phone, from, to, content: string[], when }`. `from`/`to` are full addresses.
+`content` is the loads, then optional `"Details: ..."`, `"Rush, under 4 hours"`, `"Notes: ..."` lines from the website.
 
-Admins reply over HTTP using the contact `id` from `contact:new`; the reply is emailed to the customer.
+A new quote is saved straight away. A suggested price (`src/quotes/pricing.ts`: base + per package + per km, with the
+driving distance from Geoapify) is filled in a few seconds later; if an address can't be found, the price stays empty for an admin to set.
 
+### Socket.IO
 
+- **Customers** connect with no auth.
+- **Admins** connect with `io(URL, { auth: { token: accessToken } })` and join the `admins` room. A bad token is disconnected.
 
+| Event | Direction | Who | Payload → acknowledgement |
+|---|---|---|---|
+| `createContact` | client → server | anyone | `{ name, email, phone?, subject, message }` → `{ ok: true, id }` or `{ ok: false, error }` |
+| `createQuote` | client → server | anyone | `CustomerQuoteDto` → `{ ok: true, id, response, createdAt }` or `{ ok: false, error }` |
+| `findAllQuotes` | client → server | admin | → all quotes |
+| `findOneQuote` | client → server | admin | quote id → `{ ok, ...quote }` |
+| `quoteResponse` | client → server | admin | `{ id, response }` → `{ ok, ...quote }` |
+| `contact:new` | server → admins | | the saved contact row |
+| `quote:new` | server → admins | | the saved quote |
+| `quote:updated` | server → admins | | the quote after a price or status change |
 
+### Email
 
-# WebSocket Gateways: Quotes and Contacts
+Sent with Resend from `MAIL_FROM`. That must be an address on a domain verified in Resend; with the default test sender,
+Resend only delivers to the Resend account owner's own inbox.
 
-Real-time API built with NestJS and Socket.IO. It handles customer quote requests and contact form submissions for the frontend at `https://swift-van-ventures.lovable.app`.
+### Admins
 
-## Overview
+`npx prisma db seed` creates admins from `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` (and `SEED_ADMIN2_*`). Passwords are never kept in the repo.
 
-| Gateway | Purpose | Service |
-| --- | --- | --- |
-| `QuotesGateway` | Create, view and respond to quotes | `QuotesService` |
-| `ContactsGateway` | Receive contact form submissions | `ContactsService` |
+### Not done yet
 
-Neither gateway sets a port or namespace, so both use the default namespace (`/`) on the application's HTTP server.
-
-## Connecting
-
-```bash
-npm install socket.io-client
-```
-
-```typescript
-import { io } from 'socket.io-client';
-
-const socket = io('https://YOUR_API_URL');
-
-socket.on('connect', () => console.log('Connected:', socket.id));
-socket.on('exception', (error) => console.error(error));
-```
-
-Handler return values come back through the Socket.IO acknowledgement callback (the last argument of `emit`).
-
-## Events
-
-| Event | Access | Payload | Service method |
-| --- | --- | --- | --- |
-| `createQuote` | Public | `CustomerQuoteDto` | `createQuote(dto)` |
-| `findAllQuotes` | Admin (`WsAuthGuard`) | None | `GetAllCustomersQuoteDetails()` |
-| `findOneQuote` | Admin (`WsAuthGuard`) | Quote ID (string) | `GetOneCustomerQuoteDetail(id)` |
-| `quoteResponse` | Public | See Known Issues | `QuoteResponse(id, dto)` |
-| `createContact` | Public | `ContactDto` | `contactDetails(dto)` |
-
-### createQuote
-
-Creates a quote for a customer. The payload must match `CustomerQuoteDto` (`quotes/dto/customer-quote.dto.ts`).
-
-| Payload field | Saved as |
-| --- | --- |
-| `name` | `customerName` |
-| `email` | `customerEmail` |
-| `phone` | `phoneNumber` |
-| `from` | `whereFrom` |
-| `to` | `whereTo` |
-| `content` | `whatItIs` |
-| `when` | `when` |
-
-```typescript
-socket.emit(
-  'createQuote',
-  {
-    name: 'Customer name',
-    email: 'customer@example.com',
-    phone: '12345678901',
-    from: 'Pickup location',
-    to: 'Destination',
-    content: 'Item description',
-    when: 'DATE_IN_THE_FORMAT_YOUR_DTO_EXPECTS',
-  },
-  (response) => console.log(response),
-);
-```
-
-On success the service currently returns nothing. On failure it returns an `Error: ...` string.
-
-### findAllQuotes (admin)
-
-```typescript
-socket.emit('findAllQuotes', {}, (quotes) => console.log(quotes));
-```
-
-Returns every quote, or an `Error: ...` string if the query fails.
-
-### findOneQuote (admin)
-
-```typescript
-socket.emit('findOneQuote', 'QUOTE_ID', (quote) => console.log(quote));
-```
-
-The service currently returns nothing when the quote is found (see Known Issues). If it is not found, it returns an `Error: ...` string.
-
-### quoteResponse
-
-Lets a customer respond to a quoted price. It takes a quote ID and a `QuoteResponseDto`. The current handler cannot receive these separately (see Known Issues).
-
-### createContact
-
-Submits the contact form.
-
-```typescript
-socket.emit(
-  'createContact',
-  {
-    name: 'basil',
-    email: 'basil@gmail.com',
-    phone: '12345678901',
-    subject: 'Swift Price',
-    message: 'The price is moderate',
-  },
-  (response) => console.log(response),
-);
-```
-
-## Authentication
-
-`findAllQuotes` and `findOneQuote` are protected by `WsAuthGuard` (`auth/ws-auth.guard.ts`). How the client must send its credentials depends on that guard's implementation.
-
-## Connection Logging
-
-`ContactsGateway` logs each new connection's `socket.id` and connection status. Because both gateways share the default namespace, this includes clients that only use quote events.
-
-## Known Issues
-
-1. **`quoteResponse` arguments are wrong.** Both parameters use `@MessageBody()`, so `id` and `dto` each receive the entire payload. A fix is to use `@MessageBody('id') id: string` and `@MessageBody('dto') dto: QuoteResponseDto`, then send `{ id, dto }`.
-2. **Contacts CORS origin is malformed.** It has a leading space and a trailing slash. It should be `https://swift-van-ventures.lovable.app`. Since both gateways share a server, keep their CORS settings identical.
-3. **`quoteResponse` has no authentication.** Unless the service checks ownership, anyone with a quote ID can respond to it.
-4. **No validation is visible on either gateway.** DTO rules need a `ValidationPipe` applied to the gateways, for example with `@UsePipes`. Global HTTP setup should not be relied on for this.
-5. **Swagger does not document WebSocket events.** The decorators on `createContact` will not produce a usable API entry. The "ok" example is really the request payload, and the unauthorized response does not apply because the event has no guard.
-6. **`findOneQuote` never returns the quote.** `GetOneCustomerQuoteDetail` needs `return found;` after the not-found check.
-7. **`createQuote` returns nothing on success.** Return the created `quote`, or a confirmation with its ID, since the customer needs an ID to respond later.
-8. **`QuoteResponse` is missing from the service shown.** The gateway calls it, so the build will fail unless it is defined.
-9. **Service name mismatch.** The gateway imports `QuotesService`, but the service shown exports `QuoteService`.
-10. **Errors are returned as normal responses.** Clients receive them through the acknowledgement, not the `exception` event, and they may expose database details. Throw `WsException` with a safe message instead.
+- Tracking (`src/tracking`) is still the Nest starter: its socket events return placeholder text.
+- A customer can't accept or reject a price themselves yet. That needs a signed link per quote, so `quoteResponse` is admin-only for now.

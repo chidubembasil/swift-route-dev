@@ -9,7 +9,7 @@ describe('OtpController', () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [OtpController],
       providers: [OtpService],
-    }).compile();
+    }).useMocker(() => new Proxy({}, { get: (_t, k) => (k === "then" ? undefined : () => "test") })).compile();
 
     controller = module.get<OtpController>(OtpController);
   });

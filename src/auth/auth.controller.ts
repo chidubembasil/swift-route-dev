@@ -11,8 +11,12 @@ import { AdminLoginOtpDto } from './dto/admin-login-otp.dto.js';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
 import { RequestOtpDto } from './dto/request-otp.dto.js';
 import { AuthGuard } from './auth.guard.js';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 
 @ApiTags('Auth')
+// Slows down password and code guessing: 5 tries a minute per visitor on each route
+@UseGuards(ThrottlerGuard)
+@Throttle({ default: { limit: 5, ttl: 60_000 } })
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}

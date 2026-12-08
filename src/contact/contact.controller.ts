@@ -1,37 +1,29 @@
-import { Controller, Post, Body, HttpCode, HttpStatus, UseGuards } from '@nestjs/common';
+import { Controller, Post, Get, Body, HttpCode, HttpStatus, UseGuards } from '@nestjs/common';
 import { ContactService } from './contact.service.js';
-import {
-  ApiOkResponse,
-  ApiOperation,
-  ApiTags,
-  ApiUnauthorizedResponse,
-} from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags, ApiUnauthorizedResponse } from '@nestjs/swagger';
 import { ReplyDto } from './dto/reply.dto.js';
 import { AuthGuard } from '../auth/auth.guard.js';
 
-
-
-@ApiTags('Reply Form')
+@ApiTags('Contact (admin)')
+@ApiBearerAuth()
+@UseGuards(AuthGuard)
 @Controller('contact')
 export class ContactController {
   constructor(private readonly contactService: ContactService) {}
 
-  @UseGuards(AuthGuard)
+  @Get()
+  @ApiOperation({ summary: 'All contact-form messages, newest first, with replies (admin)' })
+  @ApiUnauthorizedResponse({ description: 'Not signed in' })
+  list() {
+    return this.contactService.ListMessages();
+  }
+
   @Post('reply')
   @HttpCode(HttpStatus.OK)
-    @ApiOperation({ summary: 'Reply form for the admin' })
-    @ApiOkResponse({
-      description: 'Reply form',
-      schema: {
-        example: {
-          email: "basil@gmail.com",
-          subject: "Swift Price",
-          message:"The price is moderate"
-        },
-      },
-    })
-    @ApiUnauthorizedResponse({ description: 'Invalid credentials' })
-  async contact(@Body() body: ReplyDto, @Body() id: string){
-    await this.contactService.ReplyMessage(body, id)
+  @ApiOperation({ summary: 'Email a customer: a reply to a message (send contactId) or a price for a quote (admin)' })
+  @ApiOkResponse({ schema: { example: { id: '0f8f7b3e-6f3a-4f4e-9f0e-1a2b3c4d5e6f', sent: true } } })
+  @ApiUnauthorizedResponse({ description: 'Not signed in' })
+  reply(@Body() body: ReplyDto) {
+    return this.contactService.ReplyMessage(body);
   }
 }

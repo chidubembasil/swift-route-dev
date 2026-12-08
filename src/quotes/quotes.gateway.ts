@@ -1,23 +1,26 @@
 import { WebSocketGateway, SubscribeMessage, MessageBody } from '@nestjs/websockets';
+import { UseGuards } from '@nestjs/common';
+import { IsUUID } from 'class-validator';
 import { QuotesService } from './quotes.service.js';
 import { CustomerQuoteDto } from './dto/customer-quote.dto.js';
 import { QuoteResponseDto } from './dto/quote-response.dto.js';
-import { UseGuards } from '@nestjs/common';
 import { WsAuthGuard } from '../auth/ws-auth.guard.js';
+import { WS_OPTIONS } from '../common/cors.js';
+import { check, wsReply } from '../common/validate.js';
 
-@WebSocketGateway({
-  cors: {
-    origin: 'https://swift-van-ventures.lovable.app',
-  },
-})
+class QuoteResponseWsDto extends QuoteResponseDto {
+  @IsUUID()
+  id: string;
+}
+
+@WebSocketGateway(WS_OPTIONS)
 export class QuotesGateway {
   constructor(private readonly quotesService: QuotesService) {}
 
-
-  //creates quote for customers
+  //creates quote for customers. Ack: { ok: true, id, response, createdAt } or { ok: false, error }
   @SubscribeMessage('createQuote')
-  createQuote(@MessageBody() dto: CustomerQuoteDto) {
-    return this.quotesService.createQuote(dto);
+  createQuote(@MessageBody() body: unknown) {
+    return wsReply(async () => this.quotesService.createQuote(await check(CustomerQuoteDto, body)));
   }
 
   //gets all quotes (admin)
@@ -31,12 +34,16 @@ export class QuotesGateway {
   @UseGuards(WsAuthGuard)
   @SubscribeMessage('findOneQuote')
   findOne(@MessageBody() id: string) {
-    return this.quotesService.GetOneCustomerQuoteDetail(id);
+    return wsReply(async () => this.quotesService.GetOneCustomerQuoteDetail(String(id)));
   }
 
-  //Accept deals from quotes price (customer)
+  //set a quote's response (admin). Send { id, response }
+  @UseGuards(WsAuthGuard)
   @SubscribeMessage('quoteResponse')
-  async quoteResponse(@MessageBody() id: string, @MessageBody() dto: QuoteResponseDto ) {
-    return this.quotesService.QuoteResponse(id, dto);
+  quoteResponse(@MessageBody() body: unknown) {
+    return wsReply(async () => {
+      const dto = await check(QuoteResponseWsDto, body);
+      return this.quotesService.QuoteResponse(dto.id, dto);
+    });
   }
 }
