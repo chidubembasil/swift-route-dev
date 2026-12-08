@@ -1,50 +1,47 @@
-import { IsString, IsNotEmpty, IsEmail } from "class-validator"
-import { ApiProperty } from "@nestjs/swagger"
+import { IsString, IsNotEmpty, IsEmail, IsArray } from 'class-validator';
+import { ApiProperty } from '@nestjs/swagger';
 
 //Quote Dto for customers
-export class CustomerQuoteDto{
-
+export class CustomerQuoteDto {
     //Quote Name
-    @ApiProperty({example: 'John Doe'})
+    @ApiProperty({ example: 'John Doe' })
     @IsString()
     @IsNotEmpty()
     name: string;
 
     //Quote Email
-    @ApiProperty({example: 'john.doe@example.com'})
+    @ApiProperty({ example: 'john.doe@example.com' })
     @IsEmail()
     @IsNotEmpty()
     email: string;
 
     //Quote Phone Number
-    @ApiProperty({example: "1234567890"})
+    @ApiProperty({ example: '1234567890' })
     @IsString()
     @IsNotEmpty()
     phone: string;
 
     //From?
-    @ApiProperty({example: "mississauga"})
+    @ApiProperty({ example: 'mississauga' })
     @IsString()
     @IsNotEmpty()
     from: string;
 
     //To?
-    @ApiProperty({example: "toronto"})
+    @ApiProperty({ example: 'toronto' })
     @IsString()
     @IsNotEmpty()
     to: string;
 
-
     //What is it?
-    @ApiProperty({example: "Box, furnitures etc"})
-    @IsString()
+    @ApiProperty({ example: ['Box', 'Furniture'] })
+    @IsArray()
     @IsNotEmpty()
     content: string[];
 
     //When?
-    @ApiProperty({example: "today"})
+    @ApiProperty({ example: 'today' })
     @IsString()
     @IsNotEmpty()
     when: string;
-
 }
