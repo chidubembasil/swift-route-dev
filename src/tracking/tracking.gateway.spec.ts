@@ -8,7 +8,7 @@ describe('TrackingGateway', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [TrackingGateway, TrackingService],
-    }).compile();
+    }).useMocker(() => new Proxy({}, { get: (_t, k) => (k === "then" ? undefined : () => "test") })).compile();
 
     gateway = module.get<TrackingGateway>(TrackingGateway);
   });

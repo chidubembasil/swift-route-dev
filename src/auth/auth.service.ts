@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { AdminLoginDto } from './dto/admin-login.dto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -9,12 +9,17 @@ import { MailService } from '../mail/mail.service.js';
 
 
 
+// One message for every sign-in failure, so nobody can find out which emails are admins
+const WRONG = 'Wrong email, password or code'
+
 const hashToken = (token: string) =>
     createHash('sha256').update(token).digest('hex');
 
 
 @Injectable()
 export class AuthService {
+    private readonly log = new Logger(AuthService.name);
+
     constructor(
         private readonly jwt: JwtService,
         private readonly prisma: PrismaService,
@@ -59,14 +64,14 @@ export class AuthService {
 
             // If the user does not exist, throw a NotFoundException
             if(!existingUser){
-                throw new NotFoundException('User is not an Admin')
+                throw new UnauthorizedException(WRONG)
             }
 
 
             // Compare the provided password with the stored password hash
             const isPasswordValid = await bcrypt.compare(data.password, existingUser.passwordHash)
             if(!isPasswordValid){
-                throw new UnauthorizedException('Invalid password')
+                throw new UnauthorizedException(WRONG)
             }
 
 
@@ -75,17 +80,17 @@ export class AuthService {
                 where: { adminId: existingUser.id }
             })
             if (!otp) {
-                throw new UnauthorizedException('Invalid or expired OTP');
+                throw new UnauthorizedException(WRONG)
             }
 
             const isOtpValid = await bcrypt.compare(otpData.code, otp.otpCodeHash)
             if(!isOtpValid){
-                throw new UnauthorizedException('Invalid OTP code')
+                throw new UnauthorizedException(WRONG)
             }
 
             // Check if the OTP has expired
             if (otp.expiresAt < new Date()){
-                throw new UnauthorizedException('OTP code has expired')
+                throw new UnauthorizedException('That code has expired. Ask for a new one.')
             }
 
             // Use up the OTP so it only works once
@@ -93,7 +98,7 @@ export class AuthService {
                 where: { adminId: existingUser.id, otpCodeHash: otp.otpCodeHash }
             })
             if (used.count !== 1){
-                throw new UnauthorizedException('OTP code already used')
+                throw new UnauthorizedException('That code was already used. Ask for a new one.')
             }
 
             // Generate a JWT token for the authenticated user
@@ -119,7 +124,9 @@ export class AuthService {
             return { accessToken, refreshToken}
 
         }catch(e){
-            throw new UnauthorizedException(e)
+            if (e instanceof UnauthorizedException) throw e
+            this.log.error(e instanceof Error ? e.stack : String(e))
+            throw new UnauthorizedException(WRONG)
         }
     }
 

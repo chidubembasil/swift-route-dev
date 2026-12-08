@@ -8,7 +8,7 @@ describe('ContactsGateway', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [ContactsGateway, ContactsService],
-    }).compile();
+    }).useMocker(() => new Proxy({}, { get: (_t, k) => (k === "then" ? undefined : () => "test") })).compile();
 
     gateway = module.get<ContactsGateway>(ContactsGateway);
   });

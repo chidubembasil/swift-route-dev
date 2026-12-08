@@ -273,8 +273,11 @@ model Reply{
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamp(6)
 
-  contact       ContactForm @relation(fields: [contactId], references: [id], onDelete: Cascade)
-  contactId     String      @unique @map("contact_id") @db.Uuid
+  // Empty for emails that don't answer a contact message (e.g. a price sent for a quote).
+  // One message can have several replies.
+  contact       ContactForm? @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  contactId     String?      @map("contact_id") @db.Uuid
 
+  @@index([contactId])
   @@map("reply")
 }

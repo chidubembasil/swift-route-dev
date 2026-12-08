@@ -18,8 +18,8 @@ export class WsAuthGuard implements CanActivate {
             const payload = await this.jwt.verifyAsync(token);
             client.data.user = { id: payload.sub, email: payload.email };
             return true;
-        }catch(e){
-            throw new WsException('Token has expired or is invalid ' + e);
+        }catch{
+            throw new WsException('Your session has expired. Sign in again.');
         }
     }
 }

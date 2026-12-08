@@ -19,8 +19,8 @@ export class AuthGuard implements CanActivate {
       const payload = await this.jwt.verifyAsync(token);
       req.user = { id: payload.sub, email: payload.email };
       return true;
-    }catch(e){
-      throw new UnauthorizedException('Token has expired or is invalid' + e);
+    }catch{
+      throw new UnauthorizedException('Your session has expired. Sign in again.');
     }
   }
 }
