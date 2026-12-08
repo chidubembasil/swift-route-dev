@@ -4,7 +4,8 @@ import { AdminLoginDto } from './dto/admin-login.dto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AdminOtpDto } from './dto/admin-otp.dto.js';
 import * as bcrypt from 'bcryptjs';
-import { createHash } from 'crypto';
+import { createHash, randomInt } from 'crypto';
+import { MailService } from '../mail/mail.service.js';
 
 
 
@@ -17,9 +18,36 @@ export class AuthService {
     constructor(
         private readonly jwt: JwtService,
         private readonly prisma: PrismaService,
+        private readonly mail: MailService,
     ) {}
 
-    //Admin login function
+    //Step 1: send an OTP to the admin's email
+    async requestOtp(email: string){
+        // Same response either way, so nobody can discover which emails are admins
+        const response = { message: 'If that email is an admin, a code has been sent' }
+
+        const admin = await this.prisma.admin.findUnique({
+            where: { email }
+        })
+        if (!admin) return response
+
+        const code = randomInt(100000, 1000000).toString()
+        const otpCodeHash = await bcrypt.hash(code, 10)
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000) // 5 minutes
+
+        // A new request replaces the old code
+        await this.prisma.adminOtp.upsert({
+            where: { adminId: admin.id },
+            update: { otpCodeHash, expiresAt },
+            create: { adminId: admin.id, otpCodeHash, expiresAt },
+        })
+
+        await this.mail.sendOtpCode(admin.email, code)
+
+        return response
+    }
+
+    //Step 2: Admin login function
     async AdminLogin(data:AdminLoginDto, otpData:AdminOtpDto){
         try{
 
@@ -58,6 +86,14 @@ export class AuthService {
             // Check if the OTP has expired
             if (otp.expiresAt < new Date()){
                 throw new UnauthorizedException('OTP code has expired')
+            }
+
+            // Use up the OTP so it only works once
+            const used = await this.prisma.adminOtp.deleteMany({
+                where: { adminId: existingUser.id, otpCodeHash: otp.otpCodeHash }
+            })
+            if (used.count !== 1){
+                throw new UnauthorizedException('OTP code already used')
             }
 
             // Generate a JWT token for the authenticated user
