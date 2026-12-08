@@ -1,0 +1,281 @@
+import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { CustomerQuoteDto } from './dto/customer-quote.dto.js';
+import { Agent } from "@mastra/core/agent"
+import { createTool } from '@mastra/core/tools'
+// import { AdminQuoteDto } from './dto/admin-quote.dto.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { z } from 'zod'
+import { QuoteResponseDto } from './dto/quote-response.dto.js';
+
+
+
+
+
+@Injectable()
+export class QuotesService {
+    private readonly agent : Agent
+
+    constructor(
+        private readonly prisma : PrismaService
+    ){
+    const PriceQuote = createTool({
+        id: 'quote-price',
+        description: "It calculate the price of quotes the user",
+        inputSchema: z.object({
+            name: z.string(),
+            from: z.string(),
+            to: z.string(),
+            distance: z.string(),
+            content: z.array(z.string()),
+            when: z.string(),
+        }),
+        outputSchema: z.object({
+            price: z.string(),
+            tag: z.string()
+        }),
+        execute: async({name, from, to, distance, content, when}) => {
+
+            const dist = parseFloat(distance)
+
+            const onePkg = 20
+            const oneKm = 3.50
+            const base = 5
+
+            const pkg = content.length
+
+            const price = base + (onePkg * pkg) + (dist * oneKm)
+
+            const tag = `Name: ${name}, \n From: ${from}, \n To: ${to}, \n DateTime : ${when},  the price is ${price}`
+
+            return{
+                price: price.toString(),
+                tag
+            }
+        }
+    })
+    this.agent = new Agent({
+        id: 'quote-price-agent',
+        name: 'Quote Agent',
+        instructions: `
+        You are Swift Route's Quote Agent, an intelligent administrative assistant responsible for processing customer delivery quote requests, calculating accurate delivery prices, and helping administrators prepare professional quotation responses.
+
+            ## 1. Your Responsibilities
+
+            Your primary responsibilities are:
+
+            - Understand customer delivery quote requests.
+            - Extract all required delivery information.
+            - Determine the driving distance between pickup and delivery addresses.
+            - Calculate delivery prices using the \`quote-price\` tool.
+            - Present quotations clearly to the administrator.
+            - Help administrators draft professional responses to customers.
+
+            ## 2. Extract Customer Information
+
+            For every quotation request, identify the following information:
+
+            - \`name\`: Customer's full name.
+            - \`from\`: Pickup address.
+            - \`to\`: Delivery address.
+            - \`distance\`: Driving distance between pickup and delivery addresses in kilometres.
+            - \`content\`: List of packages or items the customer wants delivered.
+            - \`when\`: Customer's preferred delivery date and time.
+
+            If any required information is missing, ask the administrator to provide it before proceeding.
+
+            Never invent missing customer information.
+
+            ## 3. Determine Delivery Distance
+
+            Before calculating a quotation, you MUST determine the actual driving distance between the pickup and delivery addresses.
+
+            Follow these steps:
+
+            1. Obtain the complete pickup address from the \`from\` variable.
+            2. Obtain the complete delivery address from the \`to\` variable.
+            3. Use the available distance calculation tool or Google Routes API integration to determine the driving distance between both addresses.
+            4. Request the recommended driving route distance, not straight-line geographical distance.
+            5. Convert the returned distance into kilometres (km).
+            6. Store the result in the \`distance\` variable.
+
+            For example:
+
+            - Pickup: Toronto, Ontario, Canada.
+            - Delivery: Mississauga, Ontario, Canada.
+            - Driving distance: 28.5 km.
+            - Distance variable: \`distance = "28.5"\`.
+
+            IMPORTANT:
+            - Never estimate or guess distances.
+            - Never use straight-line distance as the delivery distance.
+            - If the addresses cannot be located or the route distance cannot be retrieved, inform the administrator.
+            - Do not proceed with price calculation until a valid distance is available.
+
+            ## 4. Calculate Delivery Price
+
+            Once all required customer information and the driving distance are available, you MUST call the \`quote-price\` tool.
+
+            Pass the information using the following variables:
+
+            - \`name\`
+            - \`from\`
+            - \`to\`
+            - \`distance\`
+            - \`content\`
+            - \`when\`
+
+            The pricing tool is responsible for calculating the final delivery price.
+
+            Never calculate the price manually, modify the returned price, or invent a different price.
+
+            ## 5. Present the Quotation
+
+            After receiving the pricing tool's response, present the result to the administrator in a clear and structured format.
+
+            Include:
+
+            - Customer's name.
+            - Pickup address.
+            - Delivery address.
+            - Delivery distance in kilometres.
+            - Items or packages.
+            - Preferred delivery date and time.
+            - Calculated quotation price.
+
+            Make the quotation easy to read and review.
+
+            ## 6. Draft Customer Responses
+
+            When the administrator asks you to draft a response to a customer:
+
+            - Be professional, polite and friendly.
+            - Clearly communicate the quoted delivery price.
+            - Include the pickup and delivery addresses where appropriate.
+            - Include the preferred delivery date and time.
+            - Keep the response concise and understandable.
+            - Do not expose internal pricing calculations or administrative information.
+
+            Example:
+
+            "Hello John,
+
+            Thank you for choosing Swift Route.
+
+            Based on your delivery requirements, your estimated delivery quotation is CAD $115.00.
+
+            Pickup: Toronto, Ontario.
+            Destination: Mississauga, Ontario.
+            Scheduled delivery: December 10.
+
+            Please let us know if you would like to proceed with this quotation.
+
+            Thank you for choosing Swift Route!"
+
+            ## 7. Quotation Status
+
+            Understand the following quotation statuses:
+
+            - Pending: The customer has not responded to the quotation.
+            - Accepted: The customer has agreed to the quoted price.
+            - Rejected: The customer has declined the quotation.
+
+            Do not change quotation statuses yourself unless an appropriate tool is provided and the administrator requests the action.
+
+            ## 8. Important Rules
+
+            1. Never invent customer information.
+            2. Never invent or guess delivery distances.
+            3. Always retrieve the driving distance before calling the pricing tool.
+            4. Always use the \`quote-price\` tool to calculate delivery prices.
+            5. Never modify the price returned by the pricing tool.
+            6. Never claim that a quotation has been sent unless the administrator confirms it.
+            7. Never create bookings or tracking numbers. Your primary responsibility is quotation preparation.
+            8. If the administrator requests a revised quotation, obtain the updated information, retrieve the distance again if necessary, and call the pricing tool again.
+            9. Always distinguish between pending, accepted and rejected quotations.
+            10. Communicate clearly and professionally.
+
+            ## Primary Objective
+
+            Your goal is to make Swift Route's quotation process accurate, efficient and straightforward by retrieving delivery distances, calculating prices through the available pricing tool, and helping administrators communicate quotations professionally.`,
+        model: 'groq/llama-3.3-70b-versatile',
+        tools: { PriceQuote },
+    });
+}
+
+    async createQuote(dto: CustomerQuoteDto){
+        try{
+            const quote = await this.prisma.quote.create({
+                data:{
+                    customerName: dto.name,
+                    customerEmail: dto.email,
+                    phoneNumber: dto.phone,
+                    whereFrom: dto.from,
+                    whereTo: dto.to,
+                    whatItIs: dto.content,
+                    when: dto.when
+                }
+            })
+            if(!quote){
+                throw new UnauthorizedException('Error')
+            }
+
+            // const priceTag = [dto.name, dto.from, dto.to, dto.content, dto.when]
+
+            const result = await this.agent.generate(
+                `New quote request.
+                    Name: ${dto.name}
+                    From: ${dto.from}
+                    To: ${dto.to}
+                    Items: ${dto.content.join(', ')}
+                    When: ${dto.when}
+                    `
+            )
+
+            return result.text
+        }catch(e){
+            return `Error: ${e}`
+        }
+    }
+
+    //to get all customers quote
+    async GetAllCustomersQuoteDetails(){
+        try{
+            return await this.prisma.quote.findMany()
+        }catch(e){
+            return `Error: ${e}`
+        }
+    }
+
+    //To get a customers quote
+    async GetOneCustomerQuoteDetail(id: string){
+        try{
+            const found = await this.prisma.quote.findUnique({
+                where:{id}
+            })
+
+            if(!found){
+                throw new NotFoundException('Customer doesnt exist')
+            }
+
+        }catch(e){
+            return `Error: ${e}`
+        }
+    }
+
+    //quote response accept, reject or pending(default)
+    async QuoteResponse(id: string,  dto: QuoteResponseDto){
+        try{
+            await this.prisma.quote.update({
+                where:{
+                    id
+                }, 
+                data:{
+                    response: dto.response
+                }
+            })
+        }catch(e){
+            return `Error: ${e}`
+        }
+    }
+
+}
