@@ -23,9 +23,12 @@ async function bootstrap() {
     .setTitle('Swift Route')
     .setDescription('The API description')
     .setVersion('1.0')
+    .addBearerAuth()
     .build();
   const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api/docs', app, document);
+  SwaggerModule.setup('api/docs', app, document, {
+    swaggerOptions: { persistAuthorization: true }, // keeps the token after page refresh
+  });
   await app.listen(process.env.PORT ?? 3000);
 }
 await bootstrap();

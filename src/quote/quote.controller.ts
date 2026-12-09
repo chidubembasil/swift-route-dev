@@ -2,7 +2,7 @@ import { Controller, Get, Post, Body, Param, HttpCode, HttpStatus, UseGuards } f
 import { QuoteService } from './quote.service.js';
 import { CustomerQuoteDto } from './dto/customer-quote.dto.js';
 import { QuoteResponseDto } from './dto/quote-response.dto.js';
-import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiOkResponse, ApiOperation, ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { AuthGuard } from '../auth/auth.guard.js';
 
 @ApiTags('Quotes')
@@ -33,6 +33,7 @@ export class QuoteController {
     return this.quotesService.createQuote(dto);
   }
 
+  @ApiBearerAuth()
   @UseGuards(AuthGuard)
   @Get()
   @ApiOperation({ summary: 'Get all customer quotes' })
@@ -40,6 +41,7 @@ export class QuoteController {
     return this.quotesService.GetAllCustomersQuoteDetails();
   }
 
+  @ApiBearerAuth()
   @UseGuards(AuthGuard)
   @Get(':id')
   @ApiOperation({ summary: 'Get a customer quote by id' })
@@ -47,6 +49,7 @@ export class QuoteController {
     return this.quotesService.GetOneCustomerQuoteDetail(id);
   }
 
+  @ApiBearerAuth()
   @UseGuards(AuthGuard)
   @Get(':id/price')
   @ApiOperation({ summary: 'Calculate and save the price of a customer quote' })

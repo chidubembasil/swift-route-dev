@@ -58,8 +58,8 @@ export class AuthController {
     return this.authService.refreshTokens(body.refreshToken);
   }
 
-  @UseGuards(AuthGuard)
   @ApiBearerAuth()
+  @UseGuards(AuthGuard)
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Log out and invalidate the refresh token' })
