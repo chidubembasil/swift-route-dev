@@ -11,10 +11,23 @@ import { QuoteModule } from './quote/quote.module.js';
 import { ConfigModule } from '@nestjs/config';
 import { TrackingModule } from './tracking/tracking.module.js';
 import { NotificationModule } from './notification/notification.module.js';
+import { ThrottlerModule } from '@nestjs/throttler';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
+    ThrottlerModule.forRoot([
+      {
+        name: 'default',
+        ttl: Number(process.env.THROTTLE_TTL ?? 60000),
+        limit: Number(process.env.THROTTLE_LIMIT ?? 10),
+      },
+      {
+        name: 'short',
+        ttl: 60000,
+        limit: 3,
+      },
+    ]),
     AuthModule, PrismaModule, MailModule, OtpModule, ContactModule, QuoteModule, TrackingModule, NotificationModule],
   controllers: [AppController],
   providers: [AppService, MailService],

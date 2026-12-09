@@ -6,6 +6,7 @@ import {
     ApiUnauthorizedResponse,
     ApiBearerAuth
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service.js';
 import { AdminLoginOtpDto } from './dto/admin-login-otp.dto.js';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
@@ -19,6 +20,7 @@ export class AuthController {
 
   @Post('request-otp')
   @HttpCode(HttpStatus.OK)
+  @Throttle({ short: { ttl: 60000, limit: 3 } })
   @ApiOperation({ summary: 'Send a login OTP code to the admin email' })
   @ApiOkResponse({
     description: 'Returns the same message whether or not the email is an admin',
@@ -32,6 +34,7 @@ export class AuthController {
 
   @Post('login')
   @HttpCode(HttpStatus.OK)
+  @Throttle({ short: { ttl: 60000, limit: 5 } })
   @ApiOperation({ summary: 'Admin login with email, password and OTP code' })
   @ApiOkResponse({
     description: 'Returns an access token and a refresh token',
@@ -46,6 +49,7 @@ export class AuthController {
 
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
+  @Throttle({ short: { ttl: 60000, limit: 10 } })
   @ApiOperation({ summary: 'Exchange a refresh token for a new token pair' })
   @ApiOkResponse({
       description: 'Returns a new access token and a new refresh token',
