@@ -11,7 +11,8 @@ import { QuoteModule } from './quote/quote.module.js';
 import { ConfigModule } from '@nestjs/config';
 import { TrackingModule } from './tracking/tracking.module.js';
 import { NotificationModule } from './notification/notification.module.js';
-import { ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import { APP_GUARD } from '@nestjs/core';
 
 @Module({
   imports: [
@@ -30,6 +31,9 @@ import { ThrottlerModule } from '@nestjs/throttler';
     ]),
     AuthModule, PrismaModule, MailModule, OtpModule, ContactModule, QuoteModule, TrackingModule, NotificationModule],
   controllers: [AppController],
-  providers: [AppService, MailService],
+  providers: [AppService, MailService, {
+    provide: APP_GUARD,
+    useClass: ThrottlerGuard,
+  }],
 })
 export class AppModule {}
