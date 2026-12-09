@@ -12,10 +12,10 @@
 <a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
 <a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
 <a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
+<a href="https://circleci.com/gh/nestjs/nest/master?token=abc123def456" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456" alt="CircleCI" /></a>
 <a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
 <a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
+<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Support us on Open Collective" /></a>
   <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
     <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
   <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
@@ -126,162 +126,219 @@ Nest is an MIT-licensed open source project. It can grow thanks to the sponsors 
 Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
 
 
+## WebSocket API Documentation
 
-## WebSocket API
+The Swift Route backend exposes real-time communication over Socket.IO on the same host and port as the HTTP API, using the default namespace (`/`). The global HTTP prefix is `api`, so REST endpoints are served at `http://<host>:<port>/api/...`, while WebSocket connections use `http://<host>:<port>/`.
 
-Socket.IO, same host and port as the HTTP API (default namespace).
+### Connection
 
-### Connecting
+- **Connection URL:** `ws://<host>:<port>` or `wss://<host>:<port>` (same origin as the API; defaults to port `3000` via the `PORT` env variable).
+- **Namespace:** default (`/`). No custom namespace is used.
+- **Transport:** `websocket` with `polling` fallback (`allowUpgrades: true`).
+- **CORS:** restricted to `https://swift-van-ventures.lovable.app` with credentials enabled.
+- **Reconnection:** Socket.IO client handles automatic reconnection; clients must re-subscribe to rooms after a reconnect.
 
-- **Customers:** connect with no auth.
-- **Admins:** connect with a valid admin JWT:
-  `io(URL, { auth: { token: adminJwt } })`
-  Invalid tokens are disconnected immediately.
-
-### Events
-
-| Event | Direction | Who | Payload |
-|---|---|---|---|
-| `createContact` | client → server | customer | `{ name, email, phone, subject, message }` |
-| `contact:new` | server → client | admins only | saved contact row (`id`, `name`, `email`, `phoneNumber`, `subject`, `message`, `createdAt`) |
-
-`createContact` replies with an acknowledgement string on success.
-
-### Replying
-
-Admins reply over HTTP using the contact `id` from `contact:new`; the reply is emailed to the customer.
-
-
-
-
-
-# WebSocket Gateways: Quotes and Contacts
-
-Real-time API built with NestJS and Socket.IO. It handles customer quote requests and contact form submissions for the frontend at `https://swift-van-ventures.lovable.app`.
-
-## Overview
-
-| Gateway | Purpose | Service |
-| --- | --- | --- |
-| `QuotesGateway` | Create, view and respond to quotes | `QuotesService` |
-| `ContactsGateway` | Receive contact form submissions | `ContactsService` |
-
-Neither gateway sets a port or namespace, so both use the default namespace (`/`) on the application's HTTP server.
-
-## Connecting
+Install the client:
 
 ```bash
 npm install socket.io-client
 ```
 
+### Authentication
+
+Only administrators are authenticated on WebSocket connections. The admin JWT (obtained from `POST /api/auth/login`) must be sent with the connection:
+
 ```typescript
 import { io } from 'socket.io-client';
 
-const socket = io('https://YOUR_API_URL');
-
-socket.on('connect', () => console.log('Connected:', socket.id));
-socket.on('exception', (error) => console.error(error));
+const socket = io('https://YOUR_API_URL', {
+  auth: { token: '<admin_jwt>' },
+});
 ```
 
-Handler return values come back through the Socket.IO acknowledgement callback (the last argument of `emit`).
+- The `TrackingGateway.handleConnection` verifies the JWT. On success it attaches `client.data.user = { id, email }` and places the client in the `admins` room.
+- Invalid or missing tokens leave `client.data.user` unset; such clients cannot join admin-only rooms.
+- Customers do not authenticate via JWT. Instead, they join a shipment room statelessly by presenting the tracking number plus the customer email on the quote (verified against the database).
 
-## Events
+### Resources, Rooms and Events
 
-| Event | Access | Payload | Service method |
-| --- | --- | --- | --- |
-| `createQuote` | Public | `CustomerQuoteDto` | `createQuote(dto)` |
-| `findAllQuotes` | Admin (`WsAuthGuard`) | None | `GetAllCustomersQuoteDetails()` |
-| `findOneQuote` | Admin (`WsAuthGuard`) | Quote ID (string) | `GetOneCustomerQuoteDetail(id)` |
-| `quoteResponse` | Public | See Known Issues | `QuoteResponse(id, dto)` |
-| `createContact` | Public | `ContactDto` | `contactDetails(dto)` |
+All rooms use the prefix `shipment:{trackingId}` for shipment tracking and `admin:notifications` for administrator notifications.
 
-### createQuote
+| Resource | Room | Event | Direction | Purpose | Auth required |
+|---|---|---|---|---|---|
+| Shipment tracking | `shipment:{trackingId}` | `joinShipment` | client → server | Subscribe to a shipment's real-time updates | Admin (JWT) or customer (trackingNumber + customerEmail) |
+| Shipment tracking | `shipment:{trackingId}` | `leaveShipment` | client → server | Leave a shipment room | Same as join |
+| Shipment tracking | `shipment:{trackingId}` | `tracking:status_updated` | server → client | New shipment status broadcast | Subscribers of the room |
+| Shipment tracking | `shipment:{trackingId}` | `tracking:location_updated` | server → client | New courier GPS coordinates broadcast | Subscribers of the room |
+| Shipment tracking | — | `joined` | server → client | Acknowledgement of a successful room join | — |
+| Shipment tracking | — | `left` | server → client | Acknowledgement of leaving a room | — |
+| Admin notifications | `admin:notifications` | `joinAdminNotifications` | client → server | Subscribe to admin notifications | Admin (JWT) |
+| Admin notifications | `admin:notifications` | `admin:notification:new` | server → client | New notification broadcast | Subscribers of the `admin:notifications` room |
+| Admin notifications | — | `joined` | server → client | Acknowledgement of joining `admin:notifications` | — |
+| General | — | `error` | server → client | Error response (e.g. auth/validation failure) | — |
 
-Creates a quote for a customer. The payload must match `CustomerQuoteDto` (`quotes/dto/customer-quote.dto.ts`).
+#### Shipment tracking: `joinShipment`
 
-| Payload field | Saved as |
-| --- | --- |
-| `name` | `customerName` |
-| `email` | `customerEmail` |
-| `phone` | `phoneNumber` |
-| `from` | `whereFrom` |
-| `to` | `whereTo` |
-| `content` | `whatItIs` |
-| `when` | `when` |
+Admins (authenticated) send `{ trackingId }` where `trackingId` is the internal tracking UUID. Customers (unauthenticated) send `{ trackingNumber, customerEmail }`; the server verifies the email matches the quote on the tracking record before allowing the join.
 
 ```typescript
-socket.emit(
-  'createQuote',
-  {
-    name: 'Customer name',
-    email: 'customer@example.com',
-    phone: '12345678901',
-    from: 'Pickup location',
-    to: 'Destination',
-    content: 'Item description',
-    when: 'DATE_IN_THE_FORMAT_YOUR_DTO_EXPECTS',
-  },
-  (response) => console.log(response),
-);
+// Admin
+socket.emit('joinShipment', { trackingId: '<tracking_uuid>' });
+
+// Customer
+socket.emit('joinShipment', {
+  trackingNumber: 'SR-2026-ABCDEF',
+  customerEmail: 'john.doe@example.com',
+});
 ```
 
-On success the service currently returns nothing. On failure it returns an `Error: ...` string.
+Server payloads:
 
-### findAllQuotes (admin)
+`tracking:status_updated`:
+```json
+{
+  "trackingId": "<tracking_uuid>",
+  "trackingNumber": "SR-2026-ABCDEF",
+  "status": "out_for_delivery",
+  "deliveredAt": null,
+  "description": "Out for delivery",
+  "isCorrection": false,
+  "updatedAt": "2026-12-10T14:30:00.000Z"
+}
+```
+
+`tracking:location_updated`:
+```json
+{
+  "trackingId": "<tracking_uuid>",
+  "trackingNumber": "SR-2026-ABCDEF",
+  "latitude": 43.6532,
+  "longitude": -79.3832,
+  "accuracyMeters": 5.0,
+  "speedKph": 42.5,
+  "heading": 180,
+  "recordedAt": "2026-12-10T14:30:00.000Z",
+  "courierId": "<admin_uuid>"
+}
+```
+
+#### Admin notifications: `joinAdminNotifications`
+
+Authenticated admins join the `admin:notifications` room to receive real-time notifications.
 
 ```typescript
-socket.emit('findAllQuotes', {}, (quotes) => console.log(quotes));
+socket.emit('joinAdminNotifications', {});
 ```
 
-Returns every quote, or an `Error: ...` string if the query fails.
+Server payload — `admin:notification:new`:
+```json
+{
+  "id": "<notification_uuid>",
+  "title": "New Quote Request",
+  "message": "A customer has submitted a new delivery quote request.",
+  "type": "NEW_QUOTE",
+  "relatedEntityId": "<quote_uuid>",
+  "relatedEntityType": "quote",
+  "isRead": false,
+  "createdAt": "2026-12-10T14:30:00.000Z"
+}
+```
 
-### findOneQuote (admin)
+Supported notification types: `NEW_QUOTE`, `QUOTE_ACCEPTED`, `QUOTE_REJECTED`, `NEW_BOOKING`, `NEW_SHIPMENT`, `SHIPMENT_STATUS_UPDATED`, `SHIPMENT_DELIVERED`.
+
+### Client Examples
+
+#### Administrator — connect and receive notifications
 
 ```typescript
-socket.emit('findOneQuote', 'QUOTE_ID', (quote) => console.log(quote));
+import { io } from 'socket.io-client';
+
+const socket = io('https://api.swiftroute.example', {
+  auth: { token: adminJwt },
+  transports: ['websocket', 'polling'],
+});
+
+socket.on('connect', () => {
+  console.log('Connected:', socket.id);
+  socket.emit('joinAdminNotifications', {});
+});
+
+socket.on('admin:notification:new', (notification) => {
+  console.log('New notification:', notification);
+  // Update the UI badge/count and prepend to the notification list
+});
+
+socket.on('disconnect', (reason) => {
+  console.log('Disconnected:', reason);
+  // On reconnect, re-emit joinAdminNotifications and re-fetch persisted notifications via GET /api/admin/notifications
+});
+
+socket.on('error', (err) => {
+  console.error('Socket error:', err);
+});
 ```
 
-The service currently returns nothing when the quote is found (see Known Issues). If it is not found, it returns an `Error: ...` string.
-
-### quoteResponse
-
-Lets a customer respond to a quoted price. It takes a quote ID and a `QuoteResponseDto`. The current handler cannot receive these separately (see Known Issues).
-
-### createContact
-
-Submits the contact form.
+#### Customer — subscribe to a shipment tracking room
 
 ```typescript
-socket.emit(
-  'createContact',
-  {
-    name: 'basil',
-    email: 'basil@gmail.com',
-    phone: '12345678901',
-    subject: 'Swift Price',
-    message: 'The price is moderate',
-  },
-  (response) => console.log(response),
-);
+import { io } from 'socket.io-client';
+
+const socket = io('https://api.swiftroute.example', {
+  transports: ['websocket', 'polling'],
+});
+
+socket.on('connect', () => {
+  socket.emit('joinShipment', {
+    trackingNumber: 'SR-2026-ABCDEF',
+    customerEmail: 'john.doe@example.com',
+  });
+});
+
+socket.on('tracking:status_updated', (update) => {
+  console.log('Status:', update.status);
+});
+
+socket.on('tracking:location_updated', (location) => {
+  // Update the courier marker on the map
+  console.log('Location:', location.latitude, location.longitude);
+});
+
+socket.on('joined', (ack) => {
+  console.log('Joined room:', ack.room);
+});
+
+socket.on('error', (err) => {
+  console.error('Error:', err.message);
+});
 ```
 
-## Authentication
+#### Reconnect and resubscribe
 
-`findAllQuotes` and `findOneQuote` are protected by `WsAuthGuard` (`auth/ws-auth.guard.ts`). How the client must send its credentials depends on that guard's implementation.
+After a reconnect, room membership is lost. Re-subscribe and re-fetch persisted data:
 
-## Connection Logging
+```typescript
+socket.on('reconnect', () => {
+  // Re-join rooms
+  socket.emit('joinAdminNotifications', {}); // admin only
+  // socket.emit('joinShipment', { trackingNumber, customerEmail }); // customer
+  // Re-fetch persisted notifications from the REST API
+  // fetch('/api/admin/notifications', { headers: { Authorization: `Bearer ${adminJwt}` } });
+});
+```
 
-`ContactsGateway` logs each new connection's `socket.id` and connection status. Because both gateways share the default namespace, this includes clients that only use quote events.
+### Required Environment Variables
 
-## Known Issues
+| Variable | Purpose | Default |
+|---|---|---|
+| `PORT` | HTTP/Socket.IO server port | `3000` |
+| `DATABASE_URL` | PostgreSQL connection string | — (required) |
+| `JWT_ACCESS_SECRET` | Secret for signing/verifying admin access JWTs | — (required) |
 
-1. **`quoteResponse` arguments are wrong.** Both parameters use `@MessageBody()`, so `id` and `dto` each receive the entire payload. A fix is to use `@MessageBody('id') id: string` and `@MessageBody('dto') dto: QuoteResponseDto`, then send `{ id, dto }`.
-2. **Contacts CORS origin is malformed.** It has a leading space and a trailing slash. It should be `https://swift-van-ventures.lovable.app`. Since both gateways share a server, keep their CORS settings identical.
-3. **`quoteResponse` has no authentication.** Unless the service checks ownership, anyone with a quote ID can respond to it.
-4. **No validation is visible on either gateway.** DTO rules need a `ValidationPipe` applied to the gateways, for example with `@UsePipes`. Global HTTP setup should not be relied on for this.
-5. **Swagger does not document WebSocket events.** The decorators on `createContact` will not produce a usable API entry. The "ok" example is really the request payload, and the unauthorized response does not apply because the event has no guard.
-6. **`findOneQuote` never returns the quote.** `GetOneCustomerQuoteDetail` needs `return found;` after the not-found check.
-7. **`createQuote` returns nothing on success.** Return the created `quote`, or a confirmation with its ID, since the customer needs an ID to respond later.
-8. **`QuoteResponse` is missing from the service shown.** The gateway calls it, so the build will fail unless it is defined.
-9. **Service name mismatch.** The gateway imports `QuotesService`, but the service shown exports `QuoteService`.
-10. **Errors are returned as normal responses.** Clients receive them through the acknowledgement, not the `exception` event, and they may expose database details. Throw `WsException` with a safe message instead.
+Socket.IO CORS origin is fixed in `src/main.ts` to `https://swift-van-ventures.lovable.app`.
+
+### Implementation Notes
+
+- Both `TrackingGateway` and `NotificationGateway` share a single Socket.IO server instance; no duplicate server is created.
+- Notifications are persisted to PostgreSQL (`notifications` table) so administrators receive them even when offline. On reconnect, clients retrieve persisted notifications via `GET /api/admin/notifications`.
+- Broadcasts (`tracking:status_updated`, `tracking:location_updated`, `admin:notification:new`) are emitted only after the corresponding database transaction commits successfully.
+- Administrators can only access their own notifications; read/unread state is stored per administrator.

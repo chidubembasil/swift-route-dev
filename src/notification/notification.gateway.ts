@@ -1,34 +1,54 @@
-import { WebSocketGateway, SubscribeMessage, MessageBody } from '@nestjs/websockets';
-import { NotificationService } from './notification.service.js';
-import { CreateNotificationDto } from './dto/create-notification.dto.js';
-import { UpdateNotificationDto } from './dto/update-notification.dto.js';
+import {
+  WebSocketGateway,
+  WebSocketServer,
+  SubscribeMessage,
+  MessageBody,
+  ConnectedSocket,
+  OnGatewayInit,
+} from '@nestjs/websockets';
+import { Server, Socket } from 'socket.io';
+import { Logger } from '@nestjs/common';
+import { Notification } from '@prisma/client';
 
-@WebSocketGateway()
-export class NotificationGateway {
-  constructor(private readonly notificationService: NotificationService) {}
+@WebSocketGateway({
+  cors: { origin: ['https://swift-van-ventures.lovable.app'], credentials: true },
+  transports: ['websocket', 'polling'],
+  allowUpgrades: true,
+})
+export class NotificationGateway implements OnGatewayInit {
+  @WebSocketServer() server: Server;
+  private readonly logger = new Logger(NotificationGateway.name);
 
-  @SubscribeMessage('createNotification')
-  create(@MessageBody() createNotificationDto: CreateNotificationDto) {
-    return this.notificationService.create(createNotificationDto);
+  afterInit(_server: Server): void {
+    this.logger.log('NotificationGateway initialized (shares Socket.IO server with TrackingGateway)');
   }
 
-  @SubscribeMessage('findAllNotification')
-  findAll() {
-    return this.notificationService.findAll();
+  @SubscribeMessage('joinAdminNotifications')
+  async handleJoinAdminNotifications(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() _payload: unknown,
+  ) {
+    // client.data.user is set by TrackingGateway.handleConnection on connect.
+    // Only authenticated admins reach this point with a user attached.
+    if (!client.data.user) {
+      client.emit('error', { message: 'Authentication required' });
+      return;
+    }
+
+    await client.join('admin:notifications');
+    client.emit('joined', { room: 'admin:notifications' });
   }
 
-  @SubscribeMessage('findOneNotification')
-  findOne(@MessageBody() id: number) {
-    return this.notificationService.findOne(id);
-  }
-
-  @SubscribeMessage('updateNotification')
-  update(@MessageBody() updateNotificationDto: UpdateNotificationDto) {
-    return this.notificationService.update(updateNotificationDto.id, updateNotificationDto);
-  }
-
-  @SubscribeMessage('removeNotification')
-  remove(@MessageBody() id: number) {
-    return this.notificationService.remove(id);
+  notifyNewNotification(notification: Notification) {
+    this.server.to('admin:notifications').emit('admin:notification:new', {
+      id: notification.id,
+      title: notification.title,
+      message: notification.message,
+      type: notification.type,
+      relatedEntityId: notification.relatedEntityId,
+      relatedEntityType: notification.relatedEntityType,
+      isRead: notification.isRead,
+      createdAt: notification.createdAt,
+    });
   }
 }

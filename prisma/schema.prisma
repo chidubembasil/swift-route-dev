@@ -9,7 +9,6 @@ datasource db {
 // ==========================================
 // ENUMS
 // ==========================================
-
 enum QuoteResponse {
   accepted
   rejected
@@ -35,7 +34,6 @@ enum BookingStatus {
   @@map("booking_status")
 }
 
-
 enum TrackingStatus {
   pending_pickup
   picked_up
@@ -56,6 +54,18 @@ enum MessageSenderType {
   @@map("message_sender_type")
 }
 
+enum NotificationType {
+  NEW_QUOTE
+  QUOTE_ACCEPTED
+  QUOTE_REJECTED
+  NEW_BOOKING
+  NEW_SHIPMENT
+  SHIPMENT_STATUS_UPDATED
+  SHIPMENT_DELIVERED
+
+  @@map("notification_type")
+}
+
 // ==========================================
 // ADMIN
 // ==========================================
@@ -69,7 +79,6 @@ model Admin {
   // isVerified              Boolean   @default(false) @map("is_verified")
   // verificationToken       String?   @map("verification_token")
   // verificationTokenExpiry DateTime? @map("verification_token_expiry") @db.Timestamp(6)
-
   // resetToken              String?   @map("reset_token")
   // resetTokenExpiry        DateTime? @map("reset_token_expiry") @db.Timestamp(6)
 
@@ -81,10 +90,10 @@ model Admin {
   // messages                Message[]
 
   otp                     AdminOtp[]
+  notifications           Notification[]
 
   @@map("admins")
 }
-
 
 // Admin OTP model to store one-time passwords for admin authentication
 model AdminOtp {
@@ -155,7 +164,7 @@ model Tracking {
   createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamp(6)
 
-  quote             Quote        @relation(fields: [quoteId], references: [id], onDelete: Restrict)
+  quote             Quote          @relation(fields: [quoteId], references: [id], onDelete: Restrict)
 
   events            TrackingEvent[]
   locations         TrackingLocation[]
@@ -277,4 +286,31 @@ model Reply{
   contactId     String      @unique @map("contact_id") @db.Uuid
 
   @@map("reply")
+}
+
+// ==========================================
+// NOTIFICATIONS
+// ==========================================
+
+model Notification {
+  id                String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  adminId           String            @map("admin_id") @db.Uuid
+  title             String
+  message           String
+  type              NotificationType  @map("type")
+  relatedEntityId   String?           @map("related_entity_id") @db.Uuid
+  relatedEntityType String?           @map("related_entity_type")
+  isRead            Boolean           @default(false) @map("is_read")
+  readAt            DateTime?         @map("read_at") @db.Timestamp(6)
+
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamp(6)
+
+  admin             Admin             @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId, isRead])
+  @@index([adminId, createdAt])
+  @@index([adminId, isRead, createdAt])
+  @@map("notifications")
 }

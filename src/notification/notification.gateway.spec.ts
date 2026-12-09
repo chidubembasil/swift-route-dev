@@ -1,13 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { NotificationGateway } from './notification.gateway.js';
-import { NotificationService } from './notification.service.js';
 
 describe('NotificationGateway', () => {
   let gateway: NotificationGateway;
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [NotificationGateway, NotificationService],
+      providers: [NotificationGateway],
     }).compile();
 
     gateway = module.get<NotificationGateway>(NotificationGateway);

@@ -4,6 +4,9 @@ import { Agent } from "@mastra/core/agent"
 import { createTool } from '@mastra/core/tools'
 // import { AdminQuoteDto } from './dto/admin-quote.dto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { QuoteResponse, NotificationType } from '@prisma/client';
+import { TrackingService } from '../tracking/tracking.service.js';
+import { NotificationService } from '../notification/notification.service.js';
 import { z } from 'zod'
 import { QuoteResponseDto } from './dto/quote-response.dto.js';
 
@@ -13,7 +16,9 @@ export class QuoteService {
     private readonly agent : Agent
 
     constructor(
-        private readonly prisma : PrismaService
+        private readonly prisma : PrismaService,
+        private readonly trackingService : TrackingService,
+        private readonly notificationService : NotificationService
     ){
 
     const GetDistance = createTool({
@@ -255,6 +260,20 @@ export class QuoteService {
                 throw new UnauthorizedException('Error')
             }
 
+            // Notify all administrators of the new quote request.
+            // Best-effort: notification failure must not roll back the quote.
+            try{
+                await this.notificationService.createNotificationForAllAdmins({
+                    title: 'New Quote Request',
+                    message: 'A customer has submitted a new delivery quote request.',
+                    type: NotificationType.NEW_QUOTE,
+                    relatedEntityId: quote.id,
+                    relatedEntityType: 'quote',
+                });
+            }catch(e){
+                console.error('Failed to create new-quote notification:', e);
+            }
+
             try{
                 // asks the agent for the price and saves it in the db
                 const { price } = await this.Price(quote.id)
@@ -298,14 +317,61 @@ export class QuoteService {
     //quote response accept, reject or pending(default)
     async QuoteResponse(id: string,  dto: QuoteResponseDto){
         try{
-            await this.prisma.quote.update({
-                where:{
-                    id
-                }, 
-                data:{
-                    response: dto.response
-                }
+            const quote = await this.prisma.quote.findUnique({
+                where:{id}
             })
+
+            if(!quote){
+                throw new NotFoundException('Quote doesnt exist')
+            }
+
+            // Booking confirmation and tracking creation are part of the same
+            // transactional workflow. A booking is never confirmed without its
+            // corresponding Tracking record.
+            const updated = await this.prisma.$transaction(async (tx) => {
+                const updated = await tx.quote.update({
+                    where:{ id },
+                    data:{ response: dto.response }
+                })
+
+                if (dto.response === QuoteResponse.accepted) {
+                    await this.trackingService.createTrackingInTransaction(tx, id);
+                }
+
+                return updated;
+            });
+
+            // Notify administrators after the booking confirmation transaction commits.
+            try{
+                if (dto.response === QuoteResponse.accepted) {
+                    await this.notificationService.createNotificationForAllAdmins({
+                        title: 'Quote Accepted',
+                        message: 'A customer has accepted a delivery quote. A shipment has been created.',
+                        type: NotificationType.QUOTE_ACCEPTED,
+                        relatedEntityId: quote.id,
+                        relatedEntityType: 'quote',
+                    });
+                    await this.notificationService.createNotificationForAllAdmins({
+                        title: 'New Shipment',
+                        message: 'A new shipment is ready for delivery.',
+                        type: NotificationType.NEW_SHIPMENT,
+                        relatedEntityId: quote.id,
+                        relatedEntityType: 'quote',
+                    });
+                } else if (dto.response === QuoteResponse.rejected) {
+                    await this.notificationService.createNotificationForAllAdmins({
+                        title: 'Quote Rejected',
+                        message: 'A customer has rejected a delivery quote.',
+                        type: NotificationType.QUOTE_REJECTED,
+                        relatedEntityId: quote.id,
+                        relatedEntityType: 'quote',
+                    });
+                }
+            }catch(e){
+                console.error('Failed to create quote-response notifications:', e);
+            }
+
+            return updated;
         }catch(e){
             return `Error: ${e}`
         }

@@ -1,35 +1,56 @@
 import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
-import nodemailer from 'nodemailer';
-import type { Transporter } from 'nodemailer';
 import { ConfigService } from '@nestjs/config';
 
 @Injectable()
 export class MailService {
-    private transporter: Transporter;
+    private readonly apiKey: string;
+    private readonly senderEmail: string;
     private readonly from: string;
     private readonly logger = new Logger(MailService.name);
 
     constructor(private readonly config: ConfigService) {
-        const port = Number(this.config.getOrThrow<string>('SMTP_PORT'));
-        const user = this.config.getOrThrow<string>('SMTP_USER');
+        this.apiKey = this.config.getOrThrow<string>('BREVO_API_KEY');
+        this.senderEmail = this.config.getOrThrow<string>('EMAIL_USER');
 
-        this.transporter = nodemailer.createTransport({
-            host: this.config.getOrThrow<string>('SMTP_HOST'),
-            port,
-            secure: port === 465,
-            auth: {
-                user,
-                pass: this.config.getOrThrow<string>('SMTP_PASS'),
+        this.from = `Swift Route <${this.senderEmail}>`;
+    }
+
+    private async sendEmail(options: {
+        to: string;
+        subject: string;
+        html: string;
+        replyTo?: string;
+    }) {
+        const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+            method: 'POST',
+            headers: {
+                'api-key': this.apiKey,
+                'Content-Type': 'application/json',
+                accept: 'application/json',
             },
+            body: JSON.stringify({
+                sender: { name: 'Swift Route', email: this.senderEmail },
+                to: [{ email: options.to }],
+                subject: options.subject,
+                htmlContent: options.html,
+                ...(options.replyTo && { replyTo: { email: options.replyTo } }),
+            }),
         });
 
-        this.from = `Swift Route <${user}>`;
+        const body = await res.json().catch(() => null);
+
+        if (!res.ok) {
+            throw new Error(
+                `Brevo API error ${res.status}: ${JSON.stringify(body)}`,
+            );
+        }
+
+        return body;
     }
 
     async sendOtpCode(email: string, code: string) {
         try {
-            return await this.transporter.sendMail({
-                from: this.from,
+            return await this.sendEmail({
                 to: email,
                 subject: 'Swift Route OTP Code for Admin Login',
                 html: `
@@ -67,8 +88,7 @@ export class MailService {
         message: string,
     ) {
         try {
-            return await this.transporter.sendMail({
-                from: this.from,
+            return await this.sendEmail({
                 to: this.config.getOrThrow<string>('ADMIN_EMAIL'),
                 replyTo: email,
                 subject: `Contact form: ${subject}`,
