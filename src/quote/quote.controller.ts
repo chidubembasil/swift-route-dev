@@ -49,8 +49,8 @@ export class QuoteController {
     return this.quotesService.GetOneCustomerQuoteDetail(id);
   }
 
-  @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  // @ApiBearerAuth()
+  // @UseGuards(AuthGuard)
   @Get(':id/price')
   @ApiOperation({ summary: 'Calculate and save the price of a customer quote' })
   @ApiOkResponse({
