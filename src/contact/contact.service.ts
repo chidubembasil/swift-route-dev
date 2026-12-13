@@ -23,7 +23,7 @@ export class ContactService {
                 data:{
                     name: dto.name,
                     email: dto.email,
-                    phoneNumber: dto.phone,
+                    phoneNumber: dto.phone ?? '',
                     subject: dto.subject,
                     message: dto.message
                 }
