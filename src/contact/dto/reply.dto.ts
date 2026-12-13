@@ -7,7 +7,7 @@ export class ReplyDto {
     @IsEmail()
     email: string;
 
-    @ApiProperty({ example: 'Your Swift Route price' })
+    @ApiProperty({ example: 'Your Swift Route Carriers price' })
     @IsString()
     @IsNotEmpty()
     @MaxLength(200)
