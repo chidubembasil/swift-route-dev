@@ -51,7 +51,7 @@ export class ContactService {
     async reply(dto: ReplyDto, admin?: { email?: string }){
         await this.mail.sendReply(dto.email, dto.subject, dto.message)
         if (dto.contactId){
-            const data = { name: admin?.email ?? 'Swift Route', email: dto.email, subject: dto.subject, message: dto.message }
+            const data = { name: admin?.email ?? 'Swift Route Carriers', email: dto.email, subject: dto.subject, message: dto.message }
             await this.prisma.reply.upsert({
                 where: { contactId: dto.contactId },
                 create: { ...data, contactId: dto.contactId },

@@ -22,7 +22,7 @@ async function bootstrap() {
   );
 
   const config = new DocumentBuilder()
-    .setTitle('Swift Route')
+    .setTitle('Swift Route Carriers')
     .setDescription('The API description')
     .setVersion('1.0')
     .addBearerAuth()

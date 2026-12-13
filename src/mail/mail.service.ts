@@ -12,7 +12,7 @@ export class MailService {
         this.apiKey = this.config.getOrThrow<string>('BREVO_API_KEY');
         this.senderEmail = this.config.getOrThrow<string>('EMAIL_USER');
 
-        this.from = `Swift Route <${this.senderEmail}>`;
+        this.from = `Swift Route Carriers <${this.senderEmail}>`;
     }
 
     private async sendEmail(options: {
@@ -34,7 +34,7 @@ export class MailService {
                 accept: 'application/json',
             },
             body: JSON.stringify({
-                sender: { name: 'Swift Route', email: this.senderEmail },
+                sender: { name: 'Swift Route Carriers', email: this.senderEmail },
                 to: [{ email: options.to }],
                 subject: options.subject,
                 htmlContent: options.html,
@@ -57,9 +57,9 @@ export class MailService {
         try {
             return await this.sendEmail({
                 to: email,
-                subject: 'Swift Route OTP Code for Admin Login',
+                subject: 'Swift Route Carriers: your desk sign-in code',
                 html: `
-                    <h2>Swift Route Admin Login</h2>
+                    <h2>Swift Route Carriers desk sign-in</h2>
                     <p>Your OTP code is:</p>
                     <h1>${code}</h1>
                     <p>If you did not request this code, please ignore this email.</p>
@@ -139,7 +139,7 @@ export class MailService {
         return this.tryToSend('price email', {
             to,
             replyTo: this.config.get<string>('ADMIN_EMAIL'),
-            subject: `Your Swift Route price: $${price}`,
+            subject: `Your Swift Route Carriers price: $${price}`,
             html: `
                 <p>Hi ${this.escape(name.split(' ')[0])},</p>
                 <p>Your price for ${this.escape(from)} to ${this.escape(dest)} is <strong>$${this.escape(price)}</strong>, all-in.</p>

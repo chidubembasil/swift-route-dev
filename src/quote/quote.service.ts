@@ -103,7 +103,7 @@ export class QuoteService {
         id: 'quote-price-agent',
         name: 'Quote Agent',
         instructions: `
-        You are Swift Route's Quote Agent, an intelligent administrative assistant responsible for processing customer delivery quote requests, calculating accurate delivery prices, and helping administrators prepare professional quotation responses.
+        You are Swift Route Carriers' Quote Agent, an intelligent administrative assistant responsible for processing customer delivery quote requests, calculating accurate delivery prices, and helping administrators prepare professional quotation responses.
 
             ## 1. Your Responsibilities
 
@@ -205,7 +205,7 @@ export class QuoteService {
 
             "Hello John,
 
-            Thank you for choosing Swift Route.
+            Thank you for choosing Swift Route Carriers.
 
             Based on your delivery requirements, your estimated delivery quotation is CAD $115.00.
 
@@ -215,7 +215,7 @@ export class QuoteService {
 
             Please let us know if you would like to proceed with this quotation.
 
-            Thank you for choosing Swift Route!"
+            Thank you for choosing Swift Route Carriers!"
 
             ## 7. Quotation Status
 
@@ -242,7 +242,7 @@ export class QuoteService {
 
             ## Primary Objective
 
-            Your goal is to make Swift Route's quotation process accurate, efficient and straightforward by retrieving delivery distances, calculating prices through the available pricing tool, and helping administrators communicate quotations professionally.`,
+            Your goal is to make Swift Route Carriers' quotation process accurate, efficient and straightforward by retrieving delivery distances, calculating prices through the available pricing tool, and helping administrators communicate quotations professionally.`,
         model: 'groq/openai/gpt-oss-120b',
         tools: { GetDistance, PriceQuote },
     });
