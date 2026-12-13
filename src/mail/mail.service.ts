@@ -21,6 +21,11 @@ export class MailService {
         html: string;
         replyTo?: string;
     }) {
+        // MAIL_DRY_RUN=1 (local testing): log the email instead of sending it.
+        if (this.config.get<string>('MAIL_DRY_RUN') === '1') {
+            this.logger.log(`[dry run] to ${options.to}: ${options.subject}\n${options.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}`);
+            return { dryRun: true };
+        }
         const res = await fetch('https://api.brevo.com/v3/smtp/email', {
             method: 'POST',
             headers: {
@@ -108,5 +113,54 @@ export class MailService {
                 'Unable to send your message.',
             );
         }
+    }
+
+    private async tryToSend(what: string, options: { to: string; subject: string; html: string; replyTo?: string }) {
+        try {
+            return await this.sendEmail(options);
+        } catch (error) {
+            this.logger.error(`Failed to send ${what}`, error instanceof Error ? error.stack : JSON.stringify(error));
+            throw new InternalServerErrorException(`Unable to send the ${what}.`);
+        }
+    }
+
+    // The desk sends a price or an answer to a customer.
+    async sendReply(to: string, subject: string, message: string) {
+        return this.tryToSend('reply', {
+            to,
+            replyTo: this.config.get<string>('ADMIN_EMAIL'),
+            subject,
+            html: `<p>${this.escape(message).replace(/\n/g, '<br>')}</p><p>Swift Route Carriers</p>`,
+        });
+    }
+
+    // The customer gets their price straight after asking for a quote.
+    async sendQuotePrice(to: string, name: string, from: string, dest: string, price: string) {
+        return this.tryToSend('price email', {
+            to,
+            replyTo: this.config.get<string>('ADMIN_EMAIL'),
+            subject: `Your Swift Route price: $${price}`,
+            html: `
+                <p>Hi ${this.escape(name.split(' ')[0])},</p>
+                <p>Your price for ${this.escape(from)} to ${this.escape(dest)} is <strong>$${this.escape(price)}</strong>, all-in.</p>
+                <p>Reply to this email or call us to book it.</p>
+                <p>Swift Route Carriers</p>
+            `,
+        });
+    }
+
+    // Sent when a quote is booked: the customer's tracking number.
+    async sendBookingConfirmed(to: string, name: string, trackingNumber: string) {
+        return this.tryToSend('booking email', {
+            to,
+            replyTo: this.config.get<string>('ADMIN_EMAIL'),
+            subject: `Booked: your tracking number is ${trackingNumber}`,
+            html: `
+                <p>Hi ${this.escape(name.split(' ')[0])},</p>
+                <p>Your delivery is booked. Your tracking number is <strong>${this.escape(trackingNumber)}</strong>.</p>
+                <p>Track it any time on our website with this number and your email address.</p>
+                <p>Swift Route Carriers</p>
+            `,
+        });
     }
 }

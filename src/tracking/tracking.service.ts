@@ -499,6 +499,7 @@ export class TrackingService {
       status: tracking.status,
       pickupAddress: tracking.quote.whereFrom,
       destinationAddress: tracking.quote.whereTo,
+      goods: tracking.quote.whatItIs,
       estimatedDelivery: tracking.estimatedDelivery,
       deliveredAt: tracking.deliveredAt,
       latestLocation: latest
@@ -571,6 +572,8 @@ export class TrackingService {
   ) {
     const latest = tracking.locations?.[0];
     return {
+      id: tracking.id, // needed for PATCH /admin/shipments/:id/status
+      quoteId: tracking.quoteId,
       trackingNumber: tracking.trackingNumber,
       status: tracking.status,
       estimatedDelivery: tracking.estimatedDelivery,

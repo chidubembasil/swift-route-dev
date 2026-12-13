@@ -1,5 +1,5 @@
-import { IsString, IsNotEmpty, IsEmail, IsArray } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
+import { IsString, IsNotEmpty, IsEmail, IsArray, IsOptional, MaxLength, ArrayMaxSize } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 //Quote Dto for customers
 export class CustomerQuoteDto {
@@ -37,6 +37,8 @@ export class CustomerQuoteDto {
     @ApiProperty({ example: ['Box', 'Furniture'] })
     @IsArray()
     @IsNotEmpty()
+    @ArrayMaxSize(20)
+    @IsString({ each: true })
     content: string[];
 
     //When?
@@ -44,4 +46,11 @@ export class CustomerQuoteDto {
     @IsString()
     @IsNotEmpty()
     when: string;
+
+    //Anything else: rush, access, notes
+    @ApiPropertyOptional({ example: 'Rush, under 4 hours. Loading dock at the back.' })
+    @IsOptional()
+    @IsString()
+    @MaxLength(1000)
+    notes?: string;
 }

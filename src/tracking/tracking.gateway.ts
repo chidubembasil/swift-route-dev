@@ -10,11 +10,12 @@ import {
 } from '@nestjs/websockets';
 import { Logger } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
+import { corsOrigin } from '../common/origins.js';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 @WebSocketGateway({
-  cors: { origin: ['https://swift-van-ventures.lovable.app'], credentials: true },
+  cors: { origin: corsOrigin, credentials: true },
   transports: ['websocket', 'polling'],
   allowUpgrades: true,
 })
@@ -47,6 +48,11 @@ export class TrackingGateway
         client.data.user = undefined;
       }
     }
+  }
+
+  // Live updates for the admin desk (clients that connected with an admin token).
+  toAdmins(event: string, payload: unknown): void {
+    this.server?.to('admins').emit(event, payload);
   }
 
   handleDisconnect(client: Socket): void {
