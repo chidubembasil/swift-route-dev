@@ -7,11 +7,12 @@ import {
   OnGatewayInit,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
+import { corsOrigin } from '../common/origins.js';
 import { Logger } from '@nestjs/common';
 import { Notification } from '@prisma/client';
 
 @WebSocketGateway({
-  cors: { origin: ['https://swift-van-ventures.lovable.app'], credentials: true },
+  cors: { origin: corsOrigin, credentials: true },
   transports: ['websocket', 'polling'],
   allowUpgrades: true,
 })

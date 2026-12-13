@@ -126,6 +126,7 @@ model Quote {
   whereTo       String        @map("where_to")
   whatItIs      String[]      @map("what_it_is")
   when          String        @map("when")
+  notes         String?
 
   price         Decimal?       @db.Decimal(12, 2)
   response      QuoteResponse? @default(pending)

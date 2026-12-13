@@ -1,4 +1,7 @@
-import { Controller, Get, Post, Body, Param, HttpCode, HttpStatus, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, HttpCode, HttpStatus, UseGuards, Headers } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { Throttle } from '@nestjs/throttler';
+import { QuotePriceDto } from './dto/quote-price.dto.js';
 import { QuoteService } from './quote.service.js';
 import { CustomerQuoteDto } from './dto/customer-quote.dto.js';
 import { QuoteResponseDto } from './dto/quote-response.dto.js';
@@ -8,8 +11,19 @@ import { AuthGuard } from '../auth/auth.guard.js';
 @ApiTags('Quotes')
 @Controller('quotes')
 export class QuoteController {
-  constructor(private readonly quotesService: QuoteService) {}
+  constructor(
+    private readonly quotesService: QuoteService,
+    private readonly jwt: JwtService,
+  ) {}
 
+  // true when the request carries a valid admin token (optional auth)
+  private async isAdmin(authorization?: string): Promise<boolean> {
+    const [type, token] = (authorization ?? '').split(' ');
+    if (type !== 'Bearer' || !token) return false;
+    try { await this.jwt.verifyAsync(token); return true; } catch { return false; }
+  }
+
+  @Throttle({ default: { ttl: 60000, limit: 5 } })
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a customer delivery quote' })
@@ -61,9 +75,20 @@ export class QuoteController {
     return this.quotesService.Price(id);
   }
 
+  @ApiBearerAuth()
+  @UseGuards(AuthGuard)
+  @Post(':id/price')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Admin: set or change the price of a quote' })
+  setPrice(@Param('id') id: string, @Body() dto: QuotePriceDto) {
+    return this.quotesService.SetPrice(id, dto.price);
+  }
+
+  @Throttle({ default: { ttl: 60000, limit: 10 } })
   @Post(':id/response')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Accept or reject a customer quote' })
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Accept or reject a quote. Customers send the email on the quote; admins send their token.' })
   @ApiOkResponse({
     description: 'The quote response was updated successfully',
     schema: {
@@ -73,7 +98,7 @@ export class QuoteController {
       },
     },
   })
-  async quoteResponse(@Param('id') id: string, @Body() dto: QuoteResponseDto) {
-    return this.quotesService.QuoteResponse(id, dto);
+  async quoteResponse(@Param('id') id: string, @Body() dto: QuoteResponseDto, @Headers('authorization') authorization?: string) {
+    return this.quotesService.QuoteResponse(id, dto, await this.isAdmin(authorization));
   }
 }

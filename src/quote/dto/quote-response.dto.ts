@@ -1,6 +1,6 @@
-import { IsEnum, IsNotEmpty } from 'class-validator';
+import { IsEnum, IsNotEmpty, IsEmail, IsOptional } from 'class-validator';
 import { QuoteResponse } from '@prisma/client';
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 //Quote Dto for accepting or rejecting a quote
 export class QuoteResponseDto {
@@ -9,4 +9,10 @@ export class QuoteResponseDto {
     @IsEnum(QuoteResponse)
     @IsNotEmpty()
     response: QuoteResponse;
+
+    // Customers (no admin token) must send the email they used on the quote.
+    @ApiPropertyOptional({ example: 'john.doe@example.com', description: 'Required without an admin token: the email on the quote.' })
+    @IsOptional()
+    @IsEmail()
+    email?: string;
 }

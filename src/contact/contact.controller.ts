@@ -1,4 +1,4 @@
-import { Controller, Post, Body, HttpCode, HttpStatus, UseGuards } from '@nestjs/common';
+import { Controller, Post, Get, Body, HttpCode, HttpStatus, UseGuards, Req } from '@nestjs/common';
 import { ContactService } from './contact.service.js';
 import {
   ApiOkResponse,
@@ -6,9 +6,11 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-// import { ReplyDto } from './dto/reply.dto.js';
+import { ReplyDto } from './dto/reply.dto.js';
+import { ApiBearerAuth } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { ContactDto } from './dto/contact.dto.js';
-// import { AuthGuard } from '../auth/auth.guard.js';
+import { AuthGuard } from '../auth/auth.guard.js';
 
 
 
@@ -17,7 +19,7 @@ import { ContactDto } from './dto/contact.dto.js';
 export class ContactController {
   constructor(private readonly contactService: ContactService) {}
 
-  // @UseGuards(AuthGuard)
+  @Throttle({ default: { ttl: 60000, limit: 5 } })
   @Post('contact')
   @HttpCode(HttpStatus.OK)
     @ApiOperation({ summary: "Customer's Contact form" })
@@ -35,6 +37,23 @@ export class ContactController {
     })
     @ApiUnauthorizedResponse({ description: 'Invalid credentials' })
   async contact(@Body() body: ContactDto){
-    await this.contactService.contactDetails(body)
+    return this.contactService.contactDetails(body)
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(AuthGuard)
+  @Get()
+  @ApiOperation({ summary: 'Admin: all contact messages, newest first' })
+  list(){
+    return this.contactService.list()
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(AuthGuard)
+  @Post('reply')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Admin: email a customer (a reply or a price)' })
+  reply(@Body() body: ReplyDto, @Req() req: { user?: { email?: string } }){
+    return this.contactService.reply(body, req.user)
   }
 }
