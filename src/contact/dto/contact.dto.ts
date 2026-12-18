@@ -1,5 +1,5 @@
-import { IsEmail, IsNotEmpty, IsString } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
+import { IsEmail, IsNotEmpty, IsString, IsOptional, MaxLength } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class ContactDto{
     @ApiProperty({example: 'John Doe'})
@@ -12,18 +12,22 @@ export class ContactDto{
     @IsNotEmpty()
     email: string;
 
-    @ApiProperty({example: "1234567890"})
+    // Optional: only if they'd like a call.
+    @ApiPropertyOptional({example: "1234567890"})
+    @IsOptional()
     @IsString()
-    @IsNotEmpty()
-    phone: string;
+    @MaxLength(40)
+    phone?: string;
 
     @ApiProperty({example: 'Swift-Route Problems'})
     @IsString()
     @IsNotEmpty()
+    @MaxLength(200)
     subject: string;
 
     @ApiProperty({example: 'Hello, I would like to know more about your services.'})
     @IsString()
     @IsNotEmpty()
+    @MaxLength(5000)
     message: string;
 }

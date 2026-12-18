@@ -19,15 +19,11 @@ import { HealthController } from './health/health.controller.js';
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     ThrottlerModule.forRoot([
+      // Applies to every route, per visitor. Tighter limits sit on sign-in and the public forms (@Throttle).
       {
         name: 'default',
         ttl: Number(process.env.THROTTLE_TTL ?? 60000),
-        limit: Number(process.env.THROTTLE_LIMIT ?? 10),
-      },
-      {
-        name: 'short',
-        ttl: 60000,
-        limit: 3,
+        limit: Number(process.env.THROTTLE_LIMIT ?? 120),
       },
     ]),
     AuthModule, PrismaModule, MailModule, OtpModule, ContactModule, QuoteModule, TrackingModule, NotificationModule],

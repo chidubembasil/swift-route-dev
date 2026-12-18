@@ -15,6 +15,6 @@ import { AuthModule } from '../auth/auth.module.js';
     CourierTrackingController,
     CustomerTrackingController,
   ],
-  exports: [TrackingService],
+  exports: [TrackingService, TrackingGateway],
 })
 export class TrackingModule {}

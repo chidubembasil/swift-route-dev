@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException, BadRequestException, HttpException, InternalServerErrorException, Logger } from '@nestjs/common';
 import { CustomerQuoteDto } from './dto/customer-quote.dto.js';
 import { Agent } from "@mastra/core/agent"
 import { createTool } from '@mastra/core/tools'
@@ -9,16 +9,21 @@ import { TrackingService } from '../tracking/tracking.service.js';
 import { NotificationService } from '../notification/notification.service.js';
 import { z } from 'zod'
 import { QuoteResponseDto } from './dto/quote-response.dto.js';
+import { MailService } from '../mail/mail.service.js';
+import { TrackingGateway } from '../tracking/tracking.gateway.js';
 
 
 @Injectable()
 export class QuoteService {
     private readonly agent : Agent
+    private readonly logger = new Logger(QuoteService.name)
 
     constructor(
         private readonly prisma : PrismaService,
         private readonly trackingService : TrackingService,
-        private readonly notificationService : NotificationService
+        private readonly notificationService : NotificationService,
+        private readonly mail : MailService,
+        private readonly live : TrackingGateway,
     ){
 
     const GetDistance = createTool({
@@ -98,7 +103,7 @@ export class QuoteService {
         id: 'quote-price-agent',
         name: 'Quote Agent',
         instructions: `
-        You are Swift Route's Quote Agent, an intelligent administrative assistant responsible for processing customer delivery quote requests, calculating accurate delivery prices, and helping administrators prepare professional quotation responses.
+        You are Swift Route Carriers' Quote Agent, an intelligent administrative assistant responsible for processing customer delivery quote requests, calculating accurate delivery prices, and helping administrators prepare professional quotation responses.
 
             ## 1. Your Responsibilities
 
@@ -200,7 +205,7 @@ export class QuoteService {
 
             "Hello John,
 
-            Thank you for choosing Swift Route.
+            Thank you for choosing Swift Route Carriers.
 
             Based on your delivery requirements, your estimated delivery quotation is CAD $115.00.
 
@@ -210,7 +215,7 @@ export class QuoteService {
 
             Please let us know if you would like to proceed with this quotation.
 
-            Thank you for choosing Swift Route!"
+            Thank you for choosing Swift Route Carriers!"
 
             ## 7. Quotation Status
 
@@ -237,15 +242,25 @@ export class QuoteService {
 
             ## Primary Objective
 
-            Your goal is to make Swift Route's quotation process accurate, efficient and straightforward by retrieving delivery distances, calculating prices through the available pricing tool, and helping administrators communicate quotations professionally.`,
+            Your goal is to make Swift Route Carriers' quotation process accurate, efficient and straightforward by retrieving delivery distances, calculating prices through the available pricing tool, and helping administrators communicate quotations professionally.`,
         model: 'groq/openai/gpt-oss-120b',
         tools: { GetDistance, PriceQuote },
     });
 }
 
+    // Errors we raise on purpose keep their status; anything else becomes a plain 500.
+    private fail(e: unknown, what: string): never {
+        if (e instanceof HttpException) throw e
+        this.logger.error(`${what} failed`, e instanceof Error ? e.stack : String(e))
+        throw new InternalServerErrorException(`${what} failed`)
+    }
+
+    private withTracking = { tracking: { select: { id: true, trackingNumber: true, status: true } } } as const
+
     async createQuote(dto: CustomerQuoteDto){
+        let quote
         try{
-            const quote = await this.prisma.quote.create({
+            quote = await this.prisma.quote.create({
                 data:{
                     customerName: dto.name,
                     customerEmail: dto.email,
@@ -253,83 +268,94 @@ export class QuoteService {
                     whereFrom: dto.from,
                     whereTo: dto.to,
                     whatItIs: dto.content,
-                    when: dto.when
+                    when: dto.when,
+                    notes: dto.notes || null,
                 }
             })
-            if(!quote){
-                throw new UnauthorizedException('Error')
-            }
-
-            // Notify all administrators of the new quote request.
-            // Best-effort: notification failure must not roll back the quote.
-            try{
-                await this.notificationService.createNotificationForAllAdmins({
-                    title: 'New Quote Request',
-                    message: 'A customer has submitted a new delivery quote request.',
-                    type: NotificationType.NEW_QUOTE,
-                    relatedEntityId: quote.id,
-                    relatedEntityType: 'quote',
-                });
-            }catch(e){
-                console.error('Failed to create new-quote notification:', e);
-            }
-
-            try{
-                // asks the agent for the price and saves it in the db
-                const { price } = await this.Price(quote.id)
-                return { ...quote, price }
-            }catch(e){
-                // the quote is saved; price it later with GET /quote/:id/price
-                console.error(e)
-                return quote
-            }
         }catch(e){
-            return `Error: ${e}`
+            this.fail(e, 'Saving the quote')
+        }
+
+        // Notify all administrators of the new quote request.
+        // Best-effort: notification failure must not roll back the quote.
+        try{
+            await this.notificationService.createNotificationForAllAdmins({
+                title: 'New Quote Request',
+                message: 'A customer has submitted a new delivery quote request.',
+                type: NotificationType.NEW_QUOTE,
+                relatedEntityId: quote.id,
+                relatedEntityType: 'quote',
+            });
+        }catch(e){
+            this.logger.error('Failed to create new-quote notification', e as Error);
+        }
+        this.live.toAdmins('quote:new', quote)
+
+        try{
+            // asks the agent for the price and saves it in the db
+            const { price } = await this.Price(quote.id)
+            const priced = { ...quote, price }
+            this.live.toAdmins('quote:updated', priced)
+            this.mail.sendQuotePrice(quote.customerEmail, quote.customerName, quote.whereFrom, quote.whereTo, price)
+                .catch(() => { /* logged in MailService; the price is on screen anyway */ })
+            return priced
+        }catch(e){
+            // the quote is saved; the desk prices it with POST /quotes/:id/price
+            this.logger.warn(`No automatic price for quote ${quote.id}: ${e instanceof Error ? e.message : e}`)
+            return quote
         }
     }
 
-    //to get all customers quote
     async GetAllCustomersQuoteDetails(){
         try{
-            return await this.prisma.quote.findMany()
+            return await this.prisma.quote.findMany({ orderBy: { createdAt: 'desc' }, include: this.withTracking })
         }catch(e){
-            return `Error: ${e}`
+            this.fail(e, 'Loading quotes')
         }
     }
 
-    //To get a customers quote
     async GetOneCustomerQuoteDetail(id: string){
+        let found
         try{
-            const found = await this.prisma.quote.findUnique({
-                where:{id}
-            })
-
-            if(!found){
-                throw new NotFoundException('Customer doesnt exist')
-            }
-
-            return found
+            found = await this.prisma.quote.findUnique({ where:{ id }, include: this.withTracking })
         }catch(e){
-            return `Error: ${e}`
+            this.fail(e, 'Loading the quote')
         }
+        if(!found){
+            throw new NotFoundException('Quote doesnt exist')
+        }
+        return found
     }
 
-    //quote response accept, reject or pending(default)
-    async QuoteResponse(id: string,  dto: QuoteResponseDto){
-        try{
-            const quote = await this.prisma.quote.findUnique({
-                where:{id}
-            })
-
-            if(!quote){
-                throw new NotFoundException('Quote doesnt exist')
+    // isAdmin: the request carried a valid admin token. Otherwise it is the customer,
+    // who must give the email on the quote and can only accept or turn it down.
+    async QuoteResponse(id: string, dto: QuoteResponseDto, isAdmin = false){
+        const quote = await this.prisma.quote.findUnique({ where:{ id } }).catch((e) => this.fail(e, 'Loading the quote'))
+        if(!quote){
+            throw new NotFoundException('Quote doesnt exist')
+        }
+        if(!isAdmin){
+            if(!dto.email || dto.email.toLowerCase() !== quote.customerEmail.toLowerCase()){
+                throw new ForbiddenException('That email does not match this quote')
             }
+            if(dto.response === QuoteResponse.pending){
+                throw new BadRequestException('Choose accepted or rejected')
+            }
+            if(quote.response === QuoteResponse.accepted){
+                throw new BadRequestException('This quote is already booked')
+            }
+            if(quote.price === null){
+                throw new BadRequestException('This quote has no price yet')
+            }
+        }
 
+        let updated
+        try{
             // Booking confirmation and tracking creation are part of the same
             // transactional workflow. A booking is never confirmed without its
             // corresponding Tracking record.
-            const updated = await this.prisma.$transaction(async (tx) => {
-                const updated = await tx.quote.update({
+            updated = await this.prisma.$transaction(async (tx) => {
+                await tx.quote.update({
                     where:{ id },
                     data:{ response: dto.response }
                 })
@@ -338,42 +364,64 @@ export class QuoteService {
                     await this.trackingService.createTrackingInTransaction(tx, id);
                 }
 
-                return updated;
+                return tx.quote.findUnique({ where: { id }, include: this.withTracking });
             });
-
-            // Notify administrators after the booking confirmation transaction commits.
-            try{
-                if (dto.response === QuoteResponse.accepted) {
-                    await this.notificationService.createNotificationForAllAdmins({
-                        title: 'Quote Accepted',
-                        message: 'A customer has accepted a delivery quote. A shipment has been created.',
-                        type: NotificationType.QUOTE_ACCEPTED,
-                        relatedEntityId: quote.id,
-                        relatedEntityType: 'quote',
-                    });
-                    await this.notificationService.createNotificationForAllAdmins({
-                        title: 'New Shipment',
-                        message: 'A new shipment is ready for delivery.',
-                        type: NotificationType.NEW_SHIPMENT,
-                        relatedEntityId: quote.id,
-                        relatedEntityType: 'quote',
-                    });
-                } else if (dto.response === QuoteResponse.rejected) {
-                    await this.notificationService.createNotificationForAllAdmins({
-                        title: 'Quote Rejected',
-                        message: 'A customer has rejected a delivery quote.',
-                        type: NotificationType.QUOTE_REJECTED,
-                        relatedEntityId: quote.id,
-                        relatedEntityType: 'quote',
-                    });
-                }
-            }catch(e){
-                console.error('Failed to create quote-response notifications:', e);
-            }
-
-            return updated;
         }catch(e){
-            return `Error: ${e}`
+            this.fail(e, 'Saving the answer')
+        }
+
+        // Notify administrators after the booking confirmation transaction commits.
+        try{
+            if (dto.response === QuoteResponse.accepted) {
+                await this.notificationService.createNotificationForAllAdmins({
+                    title: 'Quote Accepted',
+                    message: 'A customer has accepted a delivery quote. A shipment has been created.',
+                    type: NotificationType.QUOTE_ACCEPTED,
+                    relatedEntityId: quote.id,
+                    relatedEntityType: 'quote',
+                });
+                await this.notificationService.createNotificationForAllAdmins({
+                    title: 'New Shipment',
+                    message: 'A new shipment is ready for delivery.',
+                    type: NotificationType.NEW_SHIPMENT,
+                    relatedEntityId: quote.id,
+                    relatedEntityType: 'quote',
+                });
+            } else if (dto.response === QuoteResponse.rejected) {
+                await this.notificationService.createNotificationForAllAdmins({
+                    title: 'Quote Rejected',
+                    message: 'A customer has rejected a delivery quote.',
+                    type: NotificationType.QUOTE_REJECTED,
+                    relatedEntityId: quote.id,
+                    relatedEntityType: 'quote',
+                });
+            }
+        }catch(e){
+            this.logger.error('Failed to create quote-response notifications', e as Error);
+        }
+        this.live.toAdmins('quote:updated', updated)
+
+        // The customer gets their tracking number by email once it's booked.
+        if (dto.response === QuoteResponse.accepted && quote.response !== QuoteResponse.accepted && updated?.tracking) {
+            this.mail.sendBookingConfirmed(quote.customerEmail, quote.customerName, updated.tracking.trackingNumber)
+                .catch(() => { /* logged in MailService */ })
+        }
+
+        return updated;
+    }
+
+    // The desk sets or changes the price by hand.
+    async SetPrice(id: string, price: number){
+        const quote = await this.prisma.quote.findUnique({ where:{ id } }).catch((e) => this.fail(e, 'Loading the quote'))
+        if(!quote){
+            throw new NotFoundException('Quote doesnt exist')
+        }
+        try{
+            const updated = await this.prisma.quote.update({ where: { id }, data: { price: price.toFixed(2) }, include: this.withTracking })
+            this.live.toAdmins('quote:updated', updated)
+            return updated
+        }catch(e){
+            this.fail(e, 'Saving the price')
         }
     }
 
