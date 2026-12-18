@@ -13,6 +13,7 @@ import { TrackingModule } from './tracking/tracking.module.js';
 import { NotificationModule } from './notification/notification.module.js';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
+import { HealthController } from './health/health.controller.js';
 
 @Module({
   imports: [
@@ -30,7 +31,7 @@ import { APP_GUARD } from '@nestjs/core';
       },
     ]),
     AuthModule, PrismaModule, MailModule, OtpModule, ContactModule, QuoteModule, TrackingModule, NotificationModule],
-  controllers: [AppController],
+  controllers: [AppController, HealthController],
   providers: [AppService, MailService, {
     provide: APP_GUARD,
     useClass: ThrottlerGuard,
