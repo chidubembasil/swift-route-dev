@@ -12,7 +12,7 @@ export class MailService {
         this.apiKey = this.config.getOrThrow<string>('BREVO_API_KEY');
         this.senderEmail = this.config.getOrThrow<string>('EMAIL_USER');
 
-        this.from = `Swift Route Carriers <${this.senderEmail}>`;
+        this.from = `Swift Route Carriers Inc <${this.senderEmail}>`;
     }
 
     private async sendEmail(options: {
@@ -34,7 +34,7 @@ export class MailService {
                 accept: 'application/json',
             },
             body: JSON.stringify({
-                sender: { name: 'Swift Route Carriers', email: this.senderEmail },
+                sender: { name: 'Swift Route Carriers Inc', email: this.senderEmail },
                 to: [{ email: options.to }],
                 subject: options.subject,
                 htmlContent: options.html,
@@ -57,9 +57,9 @@ export class MailService {
         try {
             return await this.sendEmail({
                 to: email,
-                subject: 'Swift Route Carriers: your desk sign-in code',
+                subject: 'Swift Route Carriers Inc: your desk sign-in code',
                 html: `
-                    <h2>Swift Route Carriers desk sign-in</h2>
+                    <h2>Swift Route Carriers Inc desk sign-in</h2>
                     <p>Your OTP code is:</p>
                     <h1>${code}</h1>
                     <p>If you did not request this code, please ignore this email.</p>
@@ -130,7 +130,7 @@ export class MailService {
             to,
             replyTo: this.config.get<string>('ADMIN_EMAIL'),
             subject,
-            html: `<p>${this.escape(message).replace(/\n/g, '<br>')}</p><p>Swift Route Carriers</p>`,
+            html: `<p>${this.escape(message).replace(/\n/g, '<br>')}</p><p>Swift Route Carriers Inc</p>`,
         });
     }
 
@@ -139,12 +139,12 @@ export class MailService {
         return this.tryToSend('price email', {
             to,
             replyTo: this.config.get<string>('ADMIN_EMAIL'),
-            subject: `Your Swift Route Carriers price: $${price}`,
+            subject: `Your Swift Route Carriers Inc price: $${price}`,
             html: `
                 <p>Hi ${this.escape(name.split(' ')[0])},</p>
                 <p>Your price for ${this.escape(from)} to ${this.escape(dest)} is <strong>$${this.escape(price)}</strong>, all-in.</p>
                 <p>Reply to this email or call us to book it.</p>
-                <p>Swift Route Carriers</p>
+                <p>Swift Route Carriers Inc</p>
             `,
         });
     }
@@ -159,7 +159,7 @@ export class MailService {
                 <p>Hi ${this.escape(name.split(' ')[0])},</p>
                 <p>Your delivery is booked. Your tracking number is <strong>${this.escape(trackingNumber)}</strong>.</p>
                 <p>Track it any time on our website with this number and your email address.</p>
-                <p>Swift Route Carriers</p>
+                <p>Swift Route Carriers Inc</p>
             `,
         });
     }
